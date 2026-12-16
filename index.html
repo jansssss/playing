@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Autonomous Workload</title>
-  <meta name="description" content="24/7 자동 연산 작업 모니터">
+  <meta name="description" content="24/7 자율 에이전트 연산 · 자동 정산 모니터">
   <meta name="theme-color" content="#05070b">
   <meta name="color-scheme" content="dark">
   <link rel="manifest" href="manifest.webmanifest">
@@ -45,14 +45,19 @@
         </svg>
         <div class="brand-text">
           <div class="brand-title">Autonomous Workload <span class="live"><i></i>LIVE</span></div>
-          <div class="brand-sub">node-01 · 24/7 자동 연산 · 무중단 스케줄링</div>
+          <div class="brand-sub">node-01 · 자율 에이전트 24/7 · 자동 정산</div>
         </div>
       </div>
       <div class="stats">
-        <div class="stat"><span class="k">가동 시간</span><span class="v mono" id="uptime">—</span></div>
-        <div class="stat"><span class="k">완료 프로젝트</span><span class="v mono" id="statProjects">—</span></div>
-        <div class="stat"><span class="k">해결한 문제</span><span class="v mono" id="statTasks">—</span></div>
-        <div class="stat"><span class="k">해시 처리량</span><span class="v mono" id="statRate">—</span></div>
+        <div class="stat s-up"><span class="k">가동 시간</span><span class="v mono" id="uptime">—</span></div>
+        <div class="stat s-proj"><span class="k">완료 프로젝트</span><span class="v mono" id="statProjects">—</span></div>
+        <div class="stat s-task"><span class="k">해결한 작업</span><span class="v mono" id="statTasks">—</span></div>
+        <div class="stat s-rate"><span class="k">해시 처리량</span><span class="v mono" id="statRate">—</span></div>
+        <div class="stat s-total"><span class="k">누적 수익</span><span class="v mono" id="revTotal">—</span></div>
+        <div class="rev">
+          <span class="k">오늘 수익 <span class="rev-d mono" id="revDelta"></span></span>
+          <span class="v mono" id="revToday">—</span>
+        </div>
         <div class="stat clock"><span class="k" id="date">—</span><span class="v mono" id="clock">—</span></div>
       </div>
       <div class="controls">
@@ -69,16 +74,10 @@
     </header>
 
     <aside class="panel queue">
-      <div class="panel-head">
-        <span>프로젝트 대기열</span>
-        <span class="chip warn" title="대기열 포화">신규 요청 접수 중지</span>
-      </div>
-      <div class="queue-scroll">
-        <div id="activeCard"></div>
-        <div class="section-label"><span>대기 중</span><span class="mono" id="queueCount"></span></div>
+      <div id="activeCard"></div>
+      <div class="qwrap">
+        <div class="section-label"><span>대기 중인 프로젝트</span><span class="mono" id="queueCount"></span></div>
         <ol class="qlist" id="queueList"></ol>
-        <div class="section-label"><span>최근 완료</span></div>
-        <ol class="dlist" id="doneList"></ol>
       </div>
     </aside>
 
@@ -86,6 +85,7 @@
       <div class="solver-head">
         <div class="task-meta">
           <span class="task-idx mono" id="taskIdx">—</span>
+          <span class="cat" id="taskCat"></span>
           <span class="task-type" id="taskType"></span>
         </div>
         <div class="task-engine">
@@ -98,19 +98,32 @@
         <div class="steps mono" id="steps"></div>
         <div class="answer" id="answer"></div>
         <div class="seal mono" id="seal"></div>
+        <div class="settle mono" id="settle"></div>
       </div>
       <div class="task-progress"><div id="taskBar"></div></div>
       <div class="summary" id="summary"></div>
     </main>
 
-    <section class="panel stack">
+    <section class="panel net">
       <div class="panel-head">
-        <span>블록 스택</span>
-        <span class="mono dim" id="stackCount">0 / 0</span>
+        <span>에이전트 네트워크</span>
+        <span class="mono dim" id="netCount"></span>
       </div>
-      <div class="stack-body" id="stackBody"></div>
-      <div class="stack-foot mono" id="stackFoot"></div>
-      <div class="stack-overlay" id="stackOverlay"></div>
+      <div class="net-body"><canvas id="net"></canvas></div>
+      <div class="net-foot mono">
+        <span class="nf-root" id="netRoot"></span>
+        <span class="nf-fill"><span class="dim">점유</span><span class="nf-bar"><i id="netBar"></i></span><b id="netPct">0%</b></span>
+      </div>
+      <div class="net-overlay" id="netOverlay"></div>
+    </section>
+
+    <section class="panel ledger">
+      <div class="panel-head">
+        <span>수익 정산</span>
+        <span class="mono dim" id="revHour"></span>
+      </div>
+      <canvas id="revBars"></canvas>
+      <ol class="lg" id="ledger"></ol>
     </section>
 
     <section class="panel log">

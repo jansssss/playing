@@ -1,5 +1,5 @@
-/* offline-capable service worker: app shell precache + stale-while-revalidate */
-const VERSION = 'awm-v1';
+/* offline-capable service worker: app shell precache, network-first for the app, cached fonts */
+const VERSION = 'awm-v2';
 const SHELL = [
   './',
   './index.html',
@@ -32,21 +32,23 @@ self.addEventListener('fetch', (e) => {
   const isFont = /fonts\.(googleapis|gstatic)\.com$|cdn\.jsdelivr\.net$/.test(url.hostname);
   if (!sameOrigin && !isFont) return;
 
-  // pages: network first so updates land quickly, cached shell when offline
-  if (req.mode === 'navigate') {
+  // the app itself: network first so updates land on the next load, cache when offline
+  if (sameOrigin) {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put('./index.html', copy));
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(VERSION).then((c) => c.put(req.mode === 'navigate' ? './index.html' : req, copy));
+          }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(req.mode === 'navigate' ? './index.html' : req).then((hit) => hit || caches.match('./index.html')))
     );
     return;
   }
 
-  // assets & fonts: stale-while-revalidate
+  // fonts: stale-while-revalidate
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
       const hit = await cache.match(req);
