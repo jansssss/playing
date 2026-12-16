@@ -22,6 +22,12 @@
     const i = Math.floor(v), f = Math.floor((v - i) * 10 ** d + 1e-7);
     return '$' + NF.format(i) + '.' + String(Math.min(f, 10 ** d - 1)).padStart(d, '0');
   };
+  // every amount is kept in USD; it is shown in USD or KRW (live USD/KRW rate) — click any amount to switch
+  const FXR = { cur: 'USD', rate: 1353.5 };
+  const dAuto = (v) => (Math.abs(v) < 1 ? 4 : 2);
+  const won = (w) => { const a = Math.abs(w); return (w < 0 ? '−' : '') + '₩' + (a >= 100 ? NF.format(Math.round(a)) : a >= 1 ? NF1.format(a) : NF2.format(a)); };
+  const money = (v, d = dAuto(v)) => (FXR.cur === 'KRW' ? won(v * FXR.rate) : (v < 0 ? '−' : '') + usd(Math.abs(v), d));
+  const M = (v, d) => `<span class="m" data-usd="${v}" data-d="${d ?? 'a'}">${money(v, d ?? dAuto(v))}</span>`;
   const SUPS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
   const SUBS = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
   const sup = (s) => String(s).replace(/\d/g, (c) => SUPS[c]);
@@ -514,6 +520,8 @@
     },
   };
 
+  const erfc = (x) => { const t = 1 / (1 + 0.3275911 * x); return t * Math.exp(-x * x) * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))); };
+  const TEAMS = ['Northbridge', 'Redhaven', 'Ironvale', 'Lumen United', 'Kestrel FC', 'Valemont', 'Port Celeste', 'Orion Five', 'Silverpine', 'Blue Lantern', 'Ashgrove', 'Westmarch'];
   const RSA_WORDS = ['AGI', 'BTC', 'ETH', 'KEY', 'API', 'GPU', 'USD', 'SOL', 'ZKP', 'DAO', 'LLM', 'RAG', 'DEX', 'MEV', 'TPU', 'NFT'];
   const PHRASES = [
     'AUTONOMOUS AGENT SETTLEMENT DONE', 'TRANSFER QUEUED FOR NEXT EPOCH', 'ARBITRAGE WINDOW OPEN ON VENUE B',
@@ -730,10 +738,10 @@
           `BTC/USDT ${NF1.format(B)} · ETH/USDT ${NF2.format(E)} · ETH/BTC ${eb.toFixed(6)}`,
           `cycle ${path.join(' → ')} · ∏r = ${best.toFixed(6)}`,
           `fees 3 × 0.075% · slippage ${(slip * 100).toFixed(3)}%`,
-          `net edge ${(net * 100).toFixed(3)}% · size $${size.toFixed(2)}`,
+          `net edge ${(net * 100).toFixed(3)}% · size ${M(size, 2)}`,
           `3 legs filled · ${randInt(40, 160)}ms · position flat ✓`,
         ],
-        answer: `+$${profit.toFixed(4)} <span class="approx">${(net * 100).toFixed(3)}%</span>`, answerText: profit.toFixed(4),
+        answer: `+${M(profit, 4)} <span class="approx">${(net * 100).toFixed(3)}%</span>`, answerText: profit.toFixed(4),
         cand: () => `${pick(['BTC→ETH', 'ETH→BTC', 'SOL→USDT', 'ETH→SOL'])} ∏ ${rand(0.997, 1.004).toFixed(5)}`, candLabel: '경로 탐색',
         src: 'arb', rev: profit,
         note: `${path.slice(0, 3).join('→')} · ${(net * 100).toFixed(3)}%`,
@@ -756,12 +764,87 @@
           `reservation r = s − qγσ²T = ${NF2.format(r)}`,
           `δ* = ${(gamma * sigma * sigma).toFixed(4)} + ${((2 / gamma) * Math.log(1 + gamma / k)).toFixed(4)} = ${delta.toFixed(4)}`,
           `quotes bid ${NF2.format(bid)} / ask ${NF2.format(ask)}`,
-          `${fills} fills · ${(fills * size).toFixed(4)} ETH · maker rebate $${rebate.toFixed(4)}`,
+          `${fills} fills · ${(fills * size).toFixed(4)} ETH · maker rebate ${M(rebate, 4)}`,
         ],
-        answer: `+$${pnl.toFixed(4)} <span class="approx">δ* ${delta.toFixed(3)}</span>`, answerText: pnl.toFixed(4),
+        answer: `+${M(pnl, 4)} <span class="approx">δ* ${delta.toFixed(3)}</span>`, answerText: pnl.toFixed(4),
         cand: () => `bid ${NF2.format(r - rand(0.3, 1.4))} / ask ${NF2.format(r + rand(0.3, 1.4))}`, candLabel: '호가 탐색',
         src: 'mm', rev: pnl,
         note: `ETH δ* ${delta.toFixed(3)} · ${fills} fills`,
+      };
+    },
+
+    // 양방 (sure bet): books disagree enough that backing every outcome locks in a profit
+    surebet() {
+      const three = Math.random() < 0.4;
+      const [h, a] = shuffle(TEAMS.slice()).slice(0, 2);
+      const sport = three ? '축구' : pick(['테니스', 'e스포츠', '농구']);
+      const lab = three ? ['홈 승', '무', '원정 승'] : ['홈 승', '원정 승'];
+      const target = rand(0.962, 0.99);
+      const p0 = three ? [rand(0.3, 0.5), rand(0.22, 0.3)] : [rand(0.34, 0.66)];
+      p0.push(1 - p0.reduce((x, y) => x + y, 0));
+      const odds = p0.map((q) => Math.round(100 / (q * target)) / 100);
+      let S = odds.reduce((x, o) => x + 1 / o, 0);
+      while (S > 0.993) { for (let k = 0; k < odds.length; k++) odds[k] = Math.round(odds[k] * 100 + 1) / 100; S = odds.reduce((x, o) => x + 1 / o, 0); }
+      const books = shuffle(['A', 'B', 'C', 'D', 'E']).slice(0, odds.length);
+      const T = rand(60, 220), stakes = odds.map((o) => T / o / S), payout = T / S, profit = payout - T, edge = (1 / S - 1) * 100;
+      return {
+        key: 'SUREBET', ko: '양방 베팅 차익', en: `${odds.length}-way sure bet`,
+        cls: 'title', ansCls: 'money',
+        expr: `${h} <span class="op">vs</span> ${a}<span class="op">·</span>∑ 1/<i>o</i> = ${S.toFixed(4)} &lt; 1`,
+        steps: [
+          `오즈 피드 · 북메이커 ${randInt(6, 14)}곳 · ${fmt(randInt(800, 3200))}개 마켓 · ${randInt(18, 70)}ms`,
+          `${sport} · ${h} vs ${a} · ${lab.join('/')} 시장`,
+          odds.map((o, k) => `${lab[k]} @${o.toFixed(2)} (Book ${books[k]})`).join(' · '),
+          `내재확률 ${odds.map((o) => `1/${o.toFixed(2)}`).join(' + ')} = ${S.toFixed(4)} &lt; 1`,
+          `배분 ${stakes.map((v, k) => `${books[k]} ${M(v, 2)}`).join(' · ')} · 총 ${M(T, 2)}`,
+          `어느 결과든 지급 ${M(payout, 2)} · ${odds.length}/${odds.length} 레그 체결 · ${randInt(60, 240)}ms ✓`,
+        ],
+        answer: `+${M(profit, 2)} <span class="approx">확정 ${edge.toFixed(2)}%</span>`, answerText: profit.toFixed(4),
+        cand: () => `${pick([h, a])} @${rand(1.5, 3.6).toFixed(2)} · ∑ ${rand(0.985, 1.04).toFixed(4)}`, candLabel: '오즈 스캔',
+        chip: '✓ 무위험 확정',
+        src: 'surebet', rev: profit,
+        note: `${h} vs ${a} · ${edge.toFixed(2)}%`,
+      };
+    },
+
+    // 해시 홀짝: parity of the next block hash's last hex digit — statistics first, tiny Kelly stake, honest hit rate
+    oddeven() {
+      const N = 40, seq = Array.from({ length: N }, () => (Math.random() < 0.5 ? 1 : 0));
+      const k = seq.reduce((x, y) => x + y, 0);
+      const chi = ((k - N / 2) ** 2 + (N - k - N / 2) ** 2) / (N / 2), pv = erfc(Math.sqrt(chi / 2));
+      let R = 1;
+      for (let i = 1; i < N; i++) if (seq[i] !== seq[i - 1]) R++;
+      const mu = (2 * k * (N - k)) / N + 1, vr = ((mu - 1) * (mu - 2)) / (N - 1), z = vr > 0 ? (R - mu) / Math.sqrt(vr) : 0;
+      const last = seq[N - 1];
+      let ones = 0, from = 0;
+      for (let i = 1; i < N; i++) if (seq[i - 1] === last) { from++; if (seq[i] === 1) ones++; }
+      const pT = (ones + 1) / (from + 2);                  // P(홀 | last) · Laplace
+      const A = 20 + k, B = 20 + N - k, pB = A / (A + B);  // Beta(20,20) prior
+      const p = 0.5 * pT + 0.5 * pB, side = p >= 0.5 ? 1 : 0, q = side ? p : 1 - p;
+      const b = 0.96, fStar = (b * q - (1 - q)) / b;       // pays 1.96×
+      const bank = rand(120, 260), frac = Math.max(0.002, Math.min(0.03, fStar / 2)), stake = bank * frac;
+      const hit = Math.random() < 0.55, out = hit ? side : 1 - side;
+      const dig = pick((out ? '13579bdf' : '02468ace').split('')), hash = randHex(15) + dig, height = randInt(880000, 899999);
+      const pnl = hit ? stake * b : -stake;
+      const HJ = (v) => (v ? '홀' : '짝');
+      return {
+        key: 'ODDEVEN', ko: '해시 홀짝 예측', en: 'χ² · runs test · Bayes · Kelly',
+        cls: 'title', ansCls: hit ? 'money' : 'loss',
+        expr: `<span class="oes">${seq.slice(-18).map((v) => `<i class="oe ${v ? 'o' : 'e'}"></i>`).join('')}</span><span class="arr">→</span> ?`,
+        steps: [
+          `블록 #${fmt(height - N)}–${fmt(height - 1)} 해시 끝자리 · 홀 ${k} / 짝 ${N - k}`,
+          `χ² = ${chi.toFixed(3)} · p = ${pv.toFixed(3)} · ${pv < 0.05 ? '편향 의심' : '편향 유의하지 않음'}`,
+          `런 검정 · R = ${R} · E[R] = ${mu.toFixed(1)} · z = ${snf(z, 2)}`,
+          `전이 P(홀 | ${HJ(last)}) = ${pT.toFixed(3)} · 사후 Beta(${A}, ${B}) → ${pB.toFixed(3)}`,
+          `예측 ${HJ(side)} · p = ${q.toFixed(3)} · 켈리 f* = ${snf(fStar, 3)} → ${fStar <= 0 ? '최소 단위' : frac >= 0.03 ? '상한 3%' : '½켈리'} ${M(stake, 2)}`,
+        ],
+        cand: () => `#${fmt(height)} · 0x${randHex(10)}…`, candLabel: '다음 블록 대기',
+        candDone: `블록 #${fmt(height)} 확정 · 0x…${hash.slice(-6)} → 끝자리 ${dig}`,
+        answer: `${HJ(out)} · ${hit ? '+' : '−'}${M(Math.abs(pnl), 2)} <span class="approx">${hit ? '적중' : '미적중'} · 예측 ${HJ(side)}</span>`,
+        answerText: `${HJ(out)}:${hash}`,
+        chip: hit ? '✓ 적중' : '✕ 미적중', chipCls: hit ? '' : 'miss',
+        src: 'oddeven', rev: pnl,
+        note: `#${fmt(height)} ${HJ(out)} · 예측 ${HJ(side)}`,
       };
     },
   };
@@ -794,10 +877,10 @@
           `tokens ${fmtTok(tin)} in / ${fmtTok(tout)} out`,
           `prefix cache hit ${hit.toFixed(1)}% · ${randInt(2, 8)} shards`,
           `p50 ${randInt(180, 420)}ms · p95 ${randInt(600, 1400)}ms · SLA ✓`,
-          `billed $${billed.toFixed(4)} · cost $${cost.toFixed(4)}`,
+          `billed ${M(billed, 4)} · cost ${M(cost, 4)}`,
           `margin ${((profit / billed) * 100).toFixed(1)}%`,
         ],
-        answer: `+$${profit.toFixed(4)} <span class="approx">${fmtTok(tok)} tok</span>`, answerText: profit.toFixed(4),
+        answer: `+${M(profit, 4)} <span class="approx">${fmtTok(tok)} tok</span>`, answerText: profit.toFixed(4),
         cand: () => `route ${pick(['A', 'B', 'C', 'D'])}${randInt(1, 9)} · cost ${rand(0.5, 0.9).toFixed(3)}`, candLabel: '라우팅 최적화',
         src: 'infer', rev: profit,
         note: `batch #${id} · ${fmt(req)} req`,
@@ -901,11 +984,10 @@
     market: { ko: '시장', c: '#f5c86a' },
     agent: { ko: '에이전트', c: '#5eead4' },
   };
-  const PCAT = {
-    market: { ko: '시장', c: '#f5c86a', mix: { market: 4, crypto: 2.5, agent: 2, math: 1.5 }, est: 0.06 },
-    crypto: { ko: '암호', c: '#a78bfa', mix: { crypto: 5, math: 2, market: 1.5, agent: 1.5 }, est: 0.018 },
-    agent: { ko: '에이전트', c: '#5eead4', mix: { agent: 5, crypto: 1.5, math: 1.5, market: 1.5 }, est: 0.045 },
-    compute: { ko: '연산', c: '#7dd3fc', mix: { math: 4, crypto: 2.5, agent: 2, market: 1 }, est: 0.02 },
+  // chip colors for stage tags in the solver header
+  const TAGC = {
+    기획: '#93c5fd', 검토: '#a5b4fc', 스캔: '#67e8f9', 수집: '#67e8f9', 변환: '#5eead4', 엑셀: '#86efac', 자동화: '#f0abfc',
+    작성: '#93c5fd', 납품: '#fde68a', 운용: '#f5c86a', 정산: '#fde68a', 수학: '#7dd3fc', 암호: '#a78bfa', 시장: '#f5c86a', 에이전트: '#5eead4',
   };
   const SRC = {
     compute: { ko: '연산 대행', c: '#7dd3fc' },
@@ -920,34 +1002,357 @@
     stream: { ko: 'API 구독', c: '#67e8f9' },
     bonus: { ko: '완료 보너스', c: '#fde68a' },
     offline: { ko: '오프라인 정산', c: '#cbd5e1' },
+    milestone: { ko: '마일스톤', c: '#86efac' },
+    deposit: { ko: '선금 입금', c: '#f0abfc' },
+    upsell: { ko: '추가 계약', c: '#c084fc' },
+    tip: { ko: '고객 팁', c: '#fde68a' },
+    surebet: { ko: '양방 차익', c: '#fbbf24' },
+    oddeven: { ko: '해시 홀짝', c: '#fca5a5' },
   };
-  const PROJECTS = [
-    ['Agentic Arbitrage Mesh', '거래소 간 가격 차익 자율 탐지', 'market'],
-    ['Autonomous Yield Router', '유동성 수익률 자동 재배치', 'market'],
-    ['Order Book Microstructure', '호가창 미시구조 학습·호가 제시', 'market'],
-    ['Latent Alpha Discovery', '잠재 알파 팩터 탐색', 'market'],
-    ['GPU Spot Market Arbiter', 'GPU 스팟 자원 재판매', 'market'],
-    ['Sovereign Agent Treasury', '에이전트 자금 리밸런싱', 'market'],
-    ['Mempool Signal Harvester', '멤풀 트랜잭션 신호 수집', 'crypto'],
-    ['Hash Frontier Expansion', '해시 탐색 영역 확장', 'crypto'],
-    ['Elliptic Key Survey', '타원곡선 키 공간 탐색', 'crypto'],
-    ['Cipher Lattice Audit', '레거시 암호 체계 감사', 'crypto'],
-    ['Zero-Knowledge Settlement', '영지식 증명 정산 배치', 'crypto'],
-    ['Quantum-Safe Key Rotation', '양자내성 키 교체 검증', 'crypto'],
-    ['Cross-Chain Bridge Watcher', '크로스체인 브리지 감시', 'crypto'],
-    ['Multi-Agent Research Swarm', '멀티에이전트 시장 리서치', 'agent'],
-    ['Self-Healing Inference Grid', '추론 클러스터 무인 운영', 'agent'],
-    ['Autonomous Data Brokerage', '데이터셋 가공·납품 자동화', 'agent'],
-    ['Agentic Code Foundry', '코드 에이전트 버그 바운티', 'agent'],
-    ['Recursive Self-Improvement Loop', '프롬프트 자기개선 루프', 'agent'],
-    ['Knowledge Graph Weaver', '지식 그래프 자율 구축', 'agent'],
-    ['Autonomous SaaS Operator', '구독 서비스 무인 운영', 'agent'],
-    ['Synthetic Persona Lab', '합성 페르소나 시뮬레이션', 'agent'],
-    ['Proof-of-Inference Ledger', '추론 증명 원장 기록', 'compute'],
-    ['Stochastic Risk Engine', '몬테카를로 리스크 시뮬레이션', 'compute'],
-    ['Symbolic Reasoning Forge', '기호 추론 문제 대량 풀이', 'compute'],
-    ['Prime Sieve Cluster', '대규모 소수 판정 배치', 'compute'],
+
+  /* ---------------------------------------------------------------------
+   * jobs: realistic client work broken into stages, with the math / crypto
+   * solvers embedded where the work would need them
+   * --------------------------------------------------------------------- */
+  const BR_DESC = ['PIX RECEBIDO', 'PIX ENVIADO', 'TED RECEBIDA', 'BOLETO PAGO', 'TARIFA BANCÁRIA', 'DEPÓSITO', 'PAGTO FORNECEDOR', 'RENDIMENTO', 'DÉBITO AUTOMÁTICO', 'TRANSF. ENTRE CONTAS'];
+  const DE_ITEMS = ['Akku-Bohrschrauber 18V', 'Kaffeevollautomat', 'Gaming-Monitor 27"', 'Luftreiniger HEPA', 'Saugroboter', 'Stabmixer 800W', 'Bluetooth-Kopfhörer', 'E-Bike Akku 500Wh', 'Heißluftfritteuse', 'Standmixer 1,5L'];
+  const grp = (s, sep) => s.replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+  const brl = (v) => { const [a, b] = Math.abs(v).toFixed(2).split('.'); return `${v < 0 ? '-' : ''}R$ ${grp(a, '.')},${b}`; };
+  const eur = (v) => { const [a, b] = v.toFixed(2).split('.'); return `${grp(a, '.')},${b} €`; };
+  const dmy = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  function brRows() {
+    let d = new Date(2024, 0, 2), bal = rand(4000, 26000);
+    return () => {
+      d = new Date(d.getTime() + randInt(0, 2) * 86400000);
+      const desc = pick(BR_DESC), inc = /RECEBID|DEPÓSITO|RENDIMENTO/.test(desc);
+      const v = (inc ? 1 : -1) * (desc === 'TARIFA BANCÁRIA' ? rand(4, 40) : rand(30, 4800));
+      bal += v;
+      return [dmy(d), desc, brl(v), brl(bal)];
+    };
+  }
+  function deRows() {
+    const d = new Date();
+    return () => [pick(DE_ITEMS), `Shop ${pick('ABCDEFGH'.split(''))}`, eur(rand(19, 899)), dmy(d)];
+  }
+
+  const stage = (o) => Object.assign({ cat: 'agent', cls: 'title', ansCls: 'title', steps: [], chip: '✓ 완료' }, o);
+  // a math / crypto solver dropped into a job stage
+  function solveIn(kind, ctx, lead = [], tail = []) {
+    const t = makeKind(kind);
+    t.tag = CAT[t.cat].ko;
+    t.subOf = ctx;
+    t.steps = [...lead, ...t.steps, ...tail];
+    return t;
+  }
+  const them = (pairs) => { const [o, tr] = pick(pairs); return { t: 'them', o, tr }; };
+  const REVIEW_THOUGHTS = ['리뷰 ★5.0 받았어요. 이 맛에 일하죠.', '좋은 리뷰 감사합니다. 다음에도 맡겨 주시면 좋겠다.', '깔끔하게 마무리. 고객이 만족해서 다행이에요.', '재의뢰 가능성 높음 · 고객 메모에 남겨 둘게요.'];
+
+  function planStage(p, T) {
+    return stage({
+      key: 'PLAN', tag: '기획', ko: '기획', en: 'requirements · plan',
+      expr: `“${T.orig(p)}”`,
+      feed: [{ t: 'think', text: T.want(p) }, { t: 'think', text: T.how(p) }],
+      steps: T.req(p),
+      answer: `작업 계획 확정 <span class="approx">${p.n}단계</span>`, answerText: `plan:${p.id}`, chip: '✓ 계획 공유',
+      post: [them(T.ok)],
+    });
+  }
+  function deliverStage(p, T) {
+    return stage({
+      key: 'DELIVER', tag: '납품', ko: '검수 · 납품', en: 'QA · handoff',
+      expr: `납품 <span class="op">·</span> ${T.file(p)}`,
+      steps: T.qa(p),
+      answer: `납품 완료 <span class="approx">★ 5.0</span>`, answerText: `deliver:${p.id}`, chip: '✓ 고객 승인',
+      post: [them(T.thanks), { t: 'think', text: pick(REVIEW_THOUGHTS) }],
+    });
+  }
+  function autoStage(p, T) {
+    const a = T.automate(p);
+    return stage({
+      key: 'AUTO', tag: '자동화', ko: '자동화 구축', en: a.en,
+      feed: [them(a.ask), { t: 'think', text: a.think }, { t: 'me', html: `${a.offer} (+${M(p.upsell, 2)})` }, them(a.yes)],
+      expr: a.expr, cls: 'code',
+      steps: a.steps, viz: { type: 'pipe', nodes: a.nodes, ms: 5600 }, vizAt: 1,
+      answer: `자동화 배포 <span class="approx">${a.when}</span>`, answerText: `auto:${p.id}`, chip: '✓ 추가 계약',
+      upsell: true,
+    });
+  }
+
+  const JOBS = {
+    pdf: {
+      w: 3, cat: 'agent', lang: 'pt', board: '프리랜서 마켓', cc: 'BR', city: '상파울루', budget: [12, 22], upsell: [8, 14], auto: 0.65,
+      clients: ['@rafa.contabil', '@ana.fiscal', '@lucas.dados', '@escritorio.mendes', '@bia.financas'],
+      names: ['Bank Statement PDF → Excel', 'Extrato PDF → XLSX'],
+      init(p) { const pages = pick([300, 300, 300, 248, 412]); p.x = { pages, files: randInt(2, 4), forms: randInt(3, 5), rows: Math.round(pages * rand(22, 27)) }; },
+      ko: (p) => `거래내역 PDF ${p.x.pages}페이지 → 엑셀 변환`,
+      orig: (p) => `Converter extratos bancários em PDF (${p.x.pages} págs) para Excel`,
+      want: (p) => `고객은 은행 거래내역 PDF ${p.x.pages}페이지를 날짜·적요·금액·잔액 네 칸짜리 엑셀로 받고 싶어 해요.`,
+      how: () => '스캔 상태가 제각각이라 OCR → 표 구조 인식 → 정규화 → 엑셀 순서로 처리하면 될 것 같습니다.',
+      req: (p) => [
+        '요구사항 · Data · Descrição · Valor · Saldo 4열 · 월별 시트',
+        `입력 · PDF ${p.x.files}개 · 약 ${p.x.pages}p · 포르투갈어 스캔본`,
+        '계획 · 검토 → 스캔/OCR → 보정 → 변환 → 검증 → 엑셀 → 납품',
+        `리스크 · 기울어진 스캔 · 양식 ${p.x.forms}종 · 암호 걸린 파일`,
+      ],
+      ok: [['Ótimo, pode começar!', '좋아요, 시작해 주세요!'], ['Perfeito, fico no aguardo.', '좋네요, 기다릴게요.']],
+      thanks: [['Perfeito! Muito rápido, obrigado!', '완벽해요! 엄청 빠르네요, 고마워요!'], ['Excelente trabalho, valeu!', '훌륭해요, 고마워요!'], ['Nossa, já terminou? Ficou ótimo.', '벌써 끝났어요? 정말 좋네요.']],
+      file: () => 'extrato_2024.xlsx',
+      qa: () => [`원본 대조 · 무작위 ${randInt(40, 80)}행 · 불일치 0`, '잔액 연속성 12/12 · 월 합계 일치 ✓', `파일 업로드 · ${rand(1.2, 4.8).toFixed(1)} MB · 메시지 발송`],
+      automate: () => ({
+        en: 'watch · OCR · xlsx · mail',
+        ask: [['Ficou ótimo! Dá pra automatizar isso todo mês?', '너무 좋아요! 이거 매달 자동으로 되게 할 수 있을까요?'], ['Consegue deixar isso automático pros próximos meses?', '다음 달부터는 자동으로 되게 해 줄 수 있어요?']],
+        think: '매달 반복되는 일이네요. 자동화해 두면 고객도 편하고, 우리도 추가 계약이에요.',
+        offer: '가능해요. 매달 1일 아침에 자동 변환해서 메일로 보내 드릴게요',
+        yes: [['Fechado! 👍', '좋아요, 진행해 주세요!'], ['Show, pode fazer!', '좋아요, 해 주세요!']],
+        expr: 'cron <span class="op">·</span> 0 6 1 * * <span class="op">·</span> PDF <span class="arr">→</span> xlsx <span class="arr">→</span> mail',
+        nodes: ['폴더 감시', 'OCR', '정규화', 'xlsx', '메일 발송'],
+        steps: ['트리거 · 클라우드 폴더에 새 PDF 업로드 감지', '파이프라인 · ingest → OCR → normalize → xlsx → mail', '스케줄 · 매월 1일 06:00 (BRT) · 실패 시 3회 재시도', `테스트 실행 · 샘플 ${randInt(12, 30)}p · ${randInt(28, 70)}s · 결과 일치 ✓`],
+        when: '매월 1일 06:00',
+      }),
+      plan: (p) => ['plan', 'review', 'unlock', 'scan', 'deskew', 'convert', 'reconcile', 'export', ...(p.auto ? ['auto'] : []), 'deliver'],
+      st: {
+        review: (p) => stage({
+          key: 'REVIEW', tag: '검토', ko: '자료 검토', en: 'inspect inputs',
+          expr: `extrato_2024.pdf <span class="op">·</span> ${p.x.pages} págs`, cls: 'code',
+          steps: [
+            `파일 ${p.x.files}개 수신 · ${rand(80, 260).toFixed(1)} MB · sha256 ${randHex(8)}…`,
+            `페이지 유형 · 스캔 이미지 ${randInt(78, 96)}% · 텍스트 레이어 없음`,
+            `표 양식 ${p.x.forms}종 · 머리글 위치 · 열 순서 제각각`,
+            'extrato_dez.pdf · 암호 보호 · 열람 불가',
+            `샘플 10p 판독 · 예상 행 수 ≈ ${fmt(p.x.rows)}`,
+          ],
+          answer: `검토 완료 <span class="approx">이슈 ${randInt(2, 4)}건</span>`, answerText: `review:${p.id}`, chip: '✓ 검토',
+          post: [{ t: 'think', text: '12월 파일만 암호가 걸려 있네요. 고객이 준 힌트로 먼저 풀어 볼게요.' }],
+        }),
+        unlock: () => solveIn(pick(['vigenere', 'rsa']), 'PDF 암호 해제', ['extrato_dez.pdf · 보호 문서 · 고객 힌트 “사무실 이름 + 연도”'], [`키 복원 → 문서 열림 · ${randInt(18, 31)}p 추가 확보`]),
+        scan: (p) => stage({
+          key: 'SCAN', tag: '스캔', ko: `${p.x.pages}페이지 스캔 · OCR`, en: 'binarize · OCR · layout',
+          expr: `OCR <span class="op">·</span> ${p.x.pages} páginas <span class="op">·</span> por+eng`, cls: 'code',
+          steps: [
+            '전처리 · 이진화 · 노이즈 제거 · 300dpi 재샘플링',
+            `레이아웃 분석 · 표 영역 ${fmt(p.x.pages * randInt(5, 7))}개 검출`,
+            `저신뢰 페이지 ${randInt(5, 14)}개 재판독 · ${rand(91, 94).toFixed(1)}% → ${rand(98, 99.6).toFixed(1)}%`,
+            `텍스트 ${fmt(p.x.pages * randInt(1800, 2600))}자 추출 · 언어 por`,
+          ],
+          viz: { type: 'pages', total: p.x.pages, label: (k, n) => `p.${k} / ${n}`, right: () => `OCR ${rand(97, 99.6).toFixed(1)}%`, done: '재판독 완료 ✓', ms: rand(7500, 9500) }, vizAt: 1,
+          cand: () => `p.${randInt(1, p.x.pages)} · conf ${rand(0.82, 0.99).toFixed(3)}`, candLabel: '저신뢰 재판독',
+          answer: `${p.x.pages} / ${p.x.pages} 페이지 <span class="approx">OCR ${rand(98.4, 99.6).toFixed(1)}%</span>`, answerText: `scan:${p.x.pages}`, chip: '✓ 스캔 완료',
+        }),
+        deskew: (p) => solveIn('eigen', '기울기 보정 · 표 축 정렬', [`p.${randInt(40, p.x.pages - 20)} 외 ${randInt(18, 46)}p · 기울기 ${rand(1.2, 3.8).toFixed(1)}° · 텍스트 라인 공분산 행렬`], ['주축 회전 · 표 격자 재정렬 ✓']),
+        convert: (p) => stage({
+          key: 'CONVERT', tag: '변환', ko: '자료 변환 · 정규화', en: 'parse · normalize · dedupe',
+          expr: 'R$ 1.234,56 <span class="arr">→</span> 1234.56 <span class="op">·</span> 15/03 <span class="arr">→</span> 2024-03-15', cls: 'code',
+          steps: [
+            `표 → 행 ${fmt(p.x.rows)}개 파싱 · 병합 셀 ${randInt(40, 160)}개 분해`,
+            '날짜 dd/mm/aaaa → ISO 8601',
+            `금액 R$ 표기 → 숫자 · 소수점 쉼표 · 출금 ${fmt(Math.round(p.x.rows * rand(0.4, 0.6)))}건`,
+            `적요 정규화 · ${randInt(180, 420)}개 표현 → ${randInt(24, 40)}개 분류`,
+            `중복 거래 ${randInt(6, 30)}건 제거 · SHA-256 행 지문`,
+          ],
+          cand: () => `${pick(BR_DESC)} → ${pick(['receita', 'despesa', 'tarifa', 'transferência'])}`, candLabel: '분류 규칙 탐색',
+          answer: `${fmt(p.x.rows)}행 정규화 <span class="approx">오류 0</span>`, answerText: `rows:${p.x.rows}`, chip: '✓ 변환',
+        }),
+        reconcile: () => solveIn('system', '합계 검증 · 누락 값 복원', [`월말 잔액 불일치 ${randInt(2, 3)}건 · 번진 숫자 3칸 → 연립방정식`], ['잔액 재계산 · 12개월 연속성 ✓']),
+        export: (p) => stage({
+          key: 'XLSX', tag: '엑셀', ko: '엑셀로 전환', en: 'workbook · format · pivot',
+          expr: `extrato_2024.xlsx <span class="op">·</span> 13 sheets <span class="op">·</span> ${fmt(p.x.rows)} rows`, cls: 'code',
+          steps: ['워크북 생성 · 월별 시트 12개 + 요약', '서식 · R$ 통화 · 날짜 · 틀 고정 · 자동 필터', '요약 피벗 · 월별 입금/출금/잔액 · 차트 2개', `수식 교차검산 · SUM ${randInt(40, 120)}개 ✓`],
+          viz: { type: 'sheet', file: 'extrato_2024.xlsx · Janeiro', cols: ['Data', 'Descrição', 'Valor', 'Saldo'], fr: '0.9fr 1.7fr 1fr 1fr', row: brRows(), total: p.x.rows, ms: 7000 }, vizAt: 1,
+          answer: `extrato_2024.xlsx <span class="approx">${fmt(p.x.rows)}행</span>`, ansCls: 'code', answerText: 'xlsx', chip: '✓ 생성',
+        }),
+      },
+    },
+
+    scrape: {
+      w: 2, cat: 'agent', lang: 'de', board: '데이터 마켓', cc: 'DE', city: '베를린', budget: [10, 18], upsell: [7, 12], auto: 0.5,
+      clients: ['@preis.jonas', '@shop.mueller', '@lena.analytics', '@handel.k'],
+      names: ['Price Intelligence Scraper', 'Competitor Price Feed'],
+      init(p) { p.x = { urls: pick([3200, 4000, 4800]), shops: randInt(5, 9) }; },
+      ko: (p) => `경쟁 상품 ${fmt(p.x.urls)}개 가격 수집 → 엑셀`,
+      orig: (p) => `Preise von ${grp(String(p.x.urls), '.')} Produktseiten sammeln (Excel)`,
+      want: (p) => `고객은 경쟁 쇼핑몰 ${p.x.shops}곳의 상품 ${fmt(p.x.urls)}개 가격을 한눈에 비교할 수 있는 엑셀을 원해요.`,
+      how: () => '사이트 구조부터 파악하고, 속도 제한을 지켜서 수집한 뒤 같은 상품끼리 묶으면 될 것 같아요.',
+      req: (p) => ['요구사항 · 상품명 · 판매처 · 가격(€) · 수집일 · 최저가 표시', `대상 · 쇼핑몰 ${p.x.shops}곳 · 상품 ${fmt(p.x.urls)}개`, '계획 · 구조 분석 → 수집 → 매칭 → 가격 분석 → 엑셀 → 납품', '원칙 · robots.txt 준수 · 호스트당 초당 2요청 · 공개 페이지만'],
+      ok: [['Klingt gut, legen Sie los!', '좋아요, 시작해 주세요!'], ['Super, danke!', '좋아요, 고마워요!']],
+      thanks: [['Perfekt, genau so wollte ich das. Danke!', '완벽해요, 딱 원하던 거예요. 감사합니다!'], ['Wow, schon fertig? Top!', '벌써요? 최고예요!']],
+      file: () => 'preisvergleich.xlsx',
+      qa: () => [`표본 ${randInt(50, 120)}개 수동 대조 · 가격 일치 ${rand(99.2, 99.9).toFixed(1)}%`, '최저가 하이라이트 · 조건부 서식 ✓', `파일 업로드 · ${rand(0.8, 3.2).toFixed(1)} MB · 메시지 발송`],
+      automate: () => ({
+        en: 'schedule · crawl · diff · alert',
+        ask: [['Können Sie das täglich automatisch laufen lassen?', '이거 매일 자동으로 돌아가게 할 수 있나요?']],
+        think: '가격은 매일 바뀌니까 자동화가 맞네요. 바뀐 것만 알려 드리면 더 좋겠다.',
+        offer: '가능해요. 매일 아침 수집해서 가격이 바뀐 상품만 따로 알려 드릴게요',
+        yes: [['Perfekt, machen wir so!', '좋아요, 그렇게 하죠!']],
+        expr: 'cron <span class="op">·</span> 0 7 * * * <span class="op">·</span> crawl <span class="arr">→</span> diff <span class="arr">→</span> alert',
+        nodes: ['스케줄', '수집', '매칭', '변동 감지', '알림'],
+        steps: ['스케줄 · 매일 07:00 (CET)', '변동 감지 · 전일 대비 ±1% 이상만 추출', '알림 · 요약 메일 + 엑셀 첨부', `테스트 실행 · ${randInt(200, 600)} URL · 변동 ${randInt(8, 40)}건 감지 ✓`],
+        when: '매일 07:00',
+      }),
+      plan: (p) => ['plan', 'review', 'crawl', 'match', 'elastic', 'export', ...(p.auto ? ['auto'] : []), 'deliver'],
+      st: {
+        review: (p) => stage({
+          key: 'SITEMAP', tag: '검토', ko: '사이트 구조 분석', en: 'sitemap · selectors',
+          expr: `sitemap.xml <span class="op">·</span> ${p.x.shops} shops`, cls: 'code',
+          steps: [`sitemap ${p.x.shops}개 · 상품 URL ${fmt(p.x.urls)}개 확인`, `가격 위치 · 구조화 데이터 ${randInt(2, p.x.shops - 1)}곳 · 나머지 HTML`, 'robots.txt 확인 · 허용 경로만 · crawl-delay 준수', `셀렉터 ${randInt(12, 30)}개 작성 · 샘플 50p 검증 ✓`],
+          answer: '수집 설계 완료', answerText: `design:${p.id}`, chip: '✓ 검토',
+        }),
+        crawl: (p) => stage({
+          key: 'CRAWL', tag: '수집', ko: `상품 페이지 ${fmt(p.x.urls)}개 수집`, en: 'polite crawl · retry',
+          expr: `GET <span class="op">×</span> ${fmt(p.x.urls)} <span class="op">·</span> 2 req/s/host`, cls: 'code',
+          steps: [`큐 생성 · 호스트 ${p.x.shops}개 · 호스트별 속도 제한`, `HTTP 200 ${rand(97.5, 99.4).toFixed(1)}% · 429 재시도 ${randInt(12, 60)}건`, `가격 · 재고 · 배송비 추출 · ${fmt(p.x.urls)}건`, `스냅샷 저장 · ${rand(40, 180).toFixed(1)} MB`],
+          viz: { type: 'pages', total: 300, label: (k, n) => `${fmt(Math.round((k * p.x.urls) / n))} / ${fmt(p.x.urls)} URL`, right: () => `200 OK ${rand(97.5, 99.6).toFixed(1)}%`, done: '재시도 완료 ✓', ms: rand(7500, 9500) }, vizAt: 1,
+          answer: `${fmt(p.x.urls)} / ${fmt(p.x.urls)} URL <span class="approx">수집 완료</span>`, answerText: `crawl:${p.x.urls}`, chip: '✓ 수집',
+        }),
+        match: (p) => solveIn('collision', '동일 상품 매칭 · 지문 충돌 검사', [`상품명 정규화 → SHA-256 지문 · ${fmt(p.x.urls)}개`], [`동일 상품 ${fmt(Math.round((p.x.urls / p.x.shops) * rand(0.8, 1.1)))}개 그룹 · 오매칭 0`]),
+        elastic: () => solveIn('newton', '가격 탄력성 추정', [`가격-판매순위 곡선 · 상품 ${randInt(120, 400)}개`], ['탄력성 → 최저가 경보 기준 산출 ✓']),
+        export: (p) => stage({
+          key: 'XLSX', tag: '엑셀', ko: '엑셀로 전환', en: 'workbook · lowest price',
+          expr: `preisvergleich.xlsx <span class="op">·</span> ${fmt(p.x.urls)} rows`, cls: 'code',
+          steps: ['시트 · 전체 / 판매처별 / 최저가', '조건부 서식 · 최저가 초록 · 품절 회색', `요약 · 판매처별 평균가 · 가격 격차 상위 ${randInt(20, 50)}개`],
+          viz: { type: 'sheet', file: 'preisvergleich.xlsx · Alle', cols: ['Produkt', 'Händler', 'Preis', 'Datum'], fr: '1.8fr 0.8fr 0.9fr 0.9fr', row: deRows(), total: p.x.urls, ms: 6500 }, vizAt: 1,
+          answer: `preisvergleich.xlsx <span class="approx">${fmt(p.x.urls)}행</span>`, ansCls: 'code', answerText: 'xlsx', chip: '✓ 생성',
+        }),
+      },
+    },
+
+    bugfix: {
+      w: 1.4, cat: 'agent', lang: 'en', board: '바운티 보드', cc: 'US', city: '오스틴', budget: [18, 32],
+      clients: ['@devon.k', '@mia.codes', '@tom.backend', '@paylane.ops'],
+      names: ['Payment Double-Charge Fix', 'Checkout Race Condition'],
+      init(p) { p.x = { repo: pick(['payment-gateway', 'billing-core', 'checkout-api']), loc: randInt(60, 480) }; },
+      ko: () => '결제 서버 간헐적 이중 결제 버그 수정',
+      orig: () => 'Fix intermittent double-charge bug in our payment service',
+      want: () => '결제가 가끔 두 번 되는 버그가 있대요. 재현이 안 돼서 다들 손을 놓은 건이에요.',
+      how: () => '로그에서 재현 조건부터 찾고, 동시성 문제인지 확인한 다음 테스트로 못 박으면 될 것 같아요.',
+      req: (p) => [`저장소 · ${p.x.repo} · ${p.x.loc}K LOC · TypeScript/Go`, `증상 · 주 ${randInt(3, 9)}회 이중 청구 · 재현 불가`, '계획 · 로그 분석 → 재현 → 수정 → 검증 → PR', '완료 조건 · 재현 테스트 통과 · 리뷰 승인'],
+      ok: [['Sounds great, go ahead!', '좋아요, 진행해 주세요!'], ['Perfect, thanks!', '좋아요, 고마워요!']],
+      thanks: [['Wow, that was fast. Merging now!', '와, 빠르네요. 바로 머지할게요!'], ['You nailed it. Thanks!', '정확하네요. 고마워요!']],
+      file: () => `PR #${randInt(1200, 9800)}`,
+      qa: () => [`CI · 테스트 ${fmt(randInt(800, 2400))}개 통과 · 커버리지 +${rand(0.4, 2.1).toFixed(1)}%`, `부하 테스트 · 동시 ${randInt(200, 800)}요청 · 이중 청구 0`, 'PR 설명 · 원인 / 수정 / 검증 정리 · 리뷰 요청'],
+      plan: () => ['plan', 'logs', 'codefix', 'nonce', 'sig', 'deliver'],
+      st: {
+        logs: () => stage({
+          key: 'REPRO', tag: '검토', ko: '로그 분석 · 재현', en: 'trace · reproduce',
+          expr: 'grep "charge.created" <span class="op">·</span> 30d', cls: 'code',
+          steps: [`로그 ${rand(2.1, 9.8).toFixed(1)} GB · 30일 · charge.created 이벤트`, `이중 청구 ${randInt(18, 64)}건 · 전부 웹훅 재시도 직후`, '가설 · 멱등성 키 없이 동시 처리 → 경쟁 상태', `재현 스크립트 · 동시 2요청 · ${randInt(3, 9)}/50 재현 ✓`],
+          answer: '재현 성공 <span class="approx">race condition</span>', answerText: 'repro', chip: '✓ 재현',
+          post: [{ t: 'think', text: '잡았다. 두 요청이 동시에 들어올 때만 생기는 문제였네요.' }],
+        }),
+        codefix: () => solveIn('codefix', '수정 패치 작성'),
+        nonce: () => solveIn('inverse', '멱등성 키 · nonce 재계산', ['nonce 할당식 점검 · 모듈러 연산 오류 발견'], ['nonce 충돌 0 · 키 공간 검증 ✓']),
+        sig: () => solveIn('modexp', '웹훅 서명 검증', ['재시도 웹훅 · 서명 검증 경로 점검'], ['서명 검증 통과 · 위조 재시도 차단 ✓']),
+      },
+    },
+
+    research: {
+      w: 1.4, cat: 'agent', lang: 'en', board: '리서치 마켓', cc: 'SG', city: '싱가포르', budget: [14, 24],
+      clients: ['@wei.ventures', '@sg.strategy', '@nadia.insights'],
+      names: ['SEA Agent Market Report', 'Agent Adoption Brief'],
+      init(p) { p.x = { pages: pick([12, 16, 20]), srcs: randInt(40, 90) }; },
+      ko: (p) => `동남아 AI 에이전트 시장 리서치 (${p.x.pages}p 리포트)`,
+      orig: (p) => `Market research: AI agent adoption in Southeast Asia (${p.x.pages}-page report)`,
+      want: () => '고객은 동남아 6개국 AI 에이전트 도입 현황과 3년 전망을 투자 검토용으로 받고 싶어 해요.',
+      how: () => '공개 자료로 시장 규모를 추정하고, 성장률은 수식으로 역산해서 근거를 남기면 될 것 같아요.',
+      req: (p) => [`범위 · 6개국 · 기업 ${randInt(120, 300)}곳 · 2021–2027`, `산출물 · ${p.x.pages}p 리포트 · 차트 · 출처 목록`, '계획 · 자료 조사 → 규모 추정 → 성장률 → 작성 → 납품', '원칙 · 공개 자료만 · 모든 수치에 출처'],
+      ok: [['Great, looking forward to it.', '좋아요, 기대할게요.'], ['Sounds good, go ahead!', '좋아요, 진행해 주세요!']],
+      thanks: [['This is excellent. Exactly what we needed.', '훌륭해요. 딱 필요했던 내용이에요.'], ['Super clear report, thank you!', '정말 명확한 리포트네요, 감사해요!']],
+      file: () => 'sea_agents_report.pdf',
+      qa: (p) => [`사실 확인 · 수치 ${randInt(60, 140)}개 · 출처 대조 ✓`, `차트 ${randInt(8, 14)}개 · 표기 통일`, `PDF ${p.x.pages}p · ${rand(1.8, 6.4).toFixed(1)} MB · 업로드`],
+      plan: () => ['plan', 'desk', 'size', 'cagr', 'write', 'deliver'],
+      st: {
+        desk: () => solveIn('research', '자료 조사'),
+        size: () => solveIn('integral', '시장 규모 추정', ['월별 도입 곡선 · 6개국 · 누적 규모 = 적분'], [`추정 시장 규모 US$${rand(1.2, 4.8).toFixed(1)}B · 오차 ±${randInt(8, 15)}%`]),
+        cagr: () => solveIn('newton', 'CAGR 역산', ['2024 → 2027 · 목표 규모에서 성장률 r 역산'], [`CAGR ${rand(24, 48).toFixed(1)}% · 민감도 ±5% 시나리오`]),
+        write: (p) => stage({
+          key: 'WRITE', tag: '작성', ko: '리포트 작성', en: 'outline · draft · charts',
+          expr: `${p.x.pages}p <span class="op">·</span> 차트 ${randInt(8, 14)} <span class="op">·</span> 출처 ${p.x.srcs}`,
+          steps: ['목차 · 요약 → 국가별 현황 → 규모 → 전망 → 리스크', `초안 ${fmt(p.x.pages * randInt(380, 520))}단어 · 인용 ${p.x.srcs}개`, `차트 ${randInt(8, 14)}개 · 표 ${randInt(4, 9)}개`, `자기 검토 · 사실 확인 ${randInt(30, 60)}건 · 수정 ${randInt(4, 12)}건`],
+          cand: () => `${pick(['요약', '전망', '리스크', '국가별'])} v${randInt(2, 6)} · 가독성 ${rand(0.7, 0.95).toFixed(2)}`, candLabel: '문단 다듬기',
+          answer: `리포트 완성 <span class="approx">${p.x.pages}p</span>`, answerText: 'report', chip: '✓ 작성',
+        }),
+      },
+    },
+
+    audit: {
+      w: 1.2, cat: 'crypto', lang: 'ko', board: '보안 마켓', cc: 'KR', city: '서울', budget: [18, 30],
+      clients: ['@한강핀테크', '@작은상점', '@노드지기', '@블록장인'],
+      names: ['Legacy Crypto Audit', 'Key Management Review'],
+      init(p) { p.x = { mods: randInt(4, 9) }; },
+      ko: () => '레거시 암호화 모듈 보안 감사',
+      orig: () => '오래된 결제 모듈 암호화 보안 점검 부탁드립니다 (보고서 필요)',
+      want: () => '고객은 10년 된 결제 모듈의 암호화가 아직 안전한지, 근거가 담긴 보고서로 받고 싶어 해요.',
+      how: () => '키 길이랑 알고리즘부터 보고, 테스트 키로 실제로 깨지는 걸 시연해서 보여 드리면 설득력 있겠어요.',
+      req: (p) => [`범위 · 암호화 모듈 ${p.x.mods}개 · 키 관리 · 해시`, '방식 · 정적 분석 + 테스트 키로 공격 시연', '계획 · RSA → 레거시 암호 → 서명 → 해시 → 보고서', '산출물 · 취약점 보고서 + 개선안'],
+      ok: [['네, 진행 부탁드립니다!'], ['좋습니다. 잘 부탁드려요.']],
+      thanks: [['보고서 깔끔하네요. 바로 개선 작업 들어갈게요!'], ['이렇게 빨리요? 감사합니다!']],
+      file: () => 'audit_report.pdf',
+      qa: () => [`취약점 ${randInt(3, 7)}건 · 심각 ${randInt(1, 2)} · 높음 ${randInt(1, 3)}`, '개선안 · RSA-3072 · AES-GCM · SHA-256 전체 길이', `보고서 ${randInt(14, 26)}p · 재현 스크립트 첨부`],
+      plan: () => ['plan', 'rsa', 'vig', 'ecc', 'hash', 'deliver'],
+      st: {
+        rsa: () => solveIn('rsa', '짧은 RSA 키 시연', ['레거시 키 길이 점검 · 테스트 키로 공격 시연'], ['결론 · 키 길이 상향 필요']),
+        vig: () => solveIn('vigenere', '레거시 문자열 암호 점검', ['설정 파일 암호화 · 반복 키 사용 발견'], ['결론 · 표준 AEAD로 교체 권고']),
+        ecc: () => solveIn('ecdlp', '서명 키 안전성 점검', ['테스트 곡선 · 작은 위수 · 키 공간 축소 의심'], ['결론 · 표준 곡선 + 결정적 nonce 권고']),
+        hash: () => solveIn('collision', '잘린 해시 충돌 점검', ['세션 토큰 · SHA-256 앞부분만 사용'], ['결론 · 전체 길이 해시 사용 권고']),
+      },
+    },
+
+    // between client jobs the agents run their own money: sure bets, hash odd/even, triangular arbitrage
+    treasury: {
+      w: 0, cat: 'market', self: true,
+      names: ['Agentic Arbitrage Mesh', 'Sovereign Agent Treasury', 'Autonomous Yield Router'],
+      init(p) { p.x = { bank: Math.round(rand(800, 2400)), hits: 0, tries: 0 }; },
+      ko: () => '자체 운용 · 양방 차익 · 해시 홀짝 · 삼각 차익',
+      plan: () => ['risk', ...shuffle(['surebet', 'oddeven', 'surebet', 'oddeven', 'arb']), 'oddeven', 'pnl'],
+      st: {
+        risk: (p) => stage({
+          key: 'RISK', tag: '운용', ko: '운용 점검', en: 'risk limits · allocation', cat: 'market',
+          expr: `자체 자금 ${M(p.x.bank, 2)} <span class="op">·</span> 손실 한도 2%`,
+          feed: [{ t: 'think', text: '다음 일감 들어오기 전까지 자체 자금으로 운용할게요.' }, { t: 'think', text: '양방은 확정 수익만, 홀짝은 켈리 비중 안쪽으로 아주 조금만 걸어요.' }],
+          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 양방 차익 · 해시 홀짝 · 삼각 차익', '한도 · 단일 포지션 ≤ 3% · 레버리지 없음', `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
+          answer: '운용 시작', answerText: `risk:${p.id}`, chip: '✓ 한도 설정', rev: 0,
+        }),
+        pnl: (p) => stage({
+          key: 'PNL', tag: '정산', ko: '운용 정산', en: 'P&L · rebalance', cat: 'market',
+          expr: `P&amp;L <span class="op">·</span> ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)}`, ansCls: p.rev >= 0 ? 'money' : 'loss',
+          steps: [`실현 손익 ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} · 수익률 ${((p.rev / p.x.bank) * 100).toFixed(2)}%`, `홀짝 ${p.x.hits}/${p.x.tries} 적중 · 손실은 한도 안`, '포지션 0 · 미체결 0 · 리밸런싱 완료', '운용 자금 → 트레저리 반환 ✓'],
+          answer: `${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} <span class="approx">운용 종료</span>`, answerText: `pnl:${p.id}`, chip: '✓ 정산', rev: 0,
+        }),
+      },
+    },
+  };
+
+  // sourcing: what the scout sees on the boards (the rejections are where the human side shows)
+  const BOARDS = ['프리랜서 마켓', '바운티 보드', '데이터 마켓', '리서치 마켓', '보안 마켓', 'API 마켓'];
+  const GIGS_NO = [
+    ['회사 발표 PPT 20장, 내일 아침까지요', 'PPT는 정중히 사양할게요. 이미 대기열이 꽉 찼어요.'],
+    ['PPT 템플릿 예쁘게만 다듬어 주세요', '또 PPT네요… 이번 주는 PPT 사절이에요.'],
+    ['제 계정으로 로그인해서 대신 해 주세요', '계정 공유는 안 받아요. 보안 원칙이라서요.'],
+    ['리포트 대신 써 주세요 (A+ 보장)', '대필은 안 해요. 이건 정중히 거절.'],
+    ['로고 시안 무한 수정 가능하신 분', '‘무한 수정’은 무한히 정중하게 거절할게요.'],
+    ['예산 미정 · 일단 연락 주세요', '예산 미정은 보통 0원이더라고요. 패스.'],
+    ['100배 갈 코인 찍어 주세요', '예측은 해도 약속은 못 해요.'],
+    ['쇼핑몰 통째로 이번 주말까지', '마감이 좀 비현실적이에요. 다음 기회에.'],
+    ['SNS 팔로워 1만 명 늘려 주세요', '그런 방식으로는 일하지 않아요.'],
+    ['엑셀 시트 300개 수작업 정리', '단가가 너무 낮아요. 아쉽지만 패스.'],
   ];
+  const NO_CLIENTS = ['@마감요정', '@주말코더', '@알파헌터', '@한밤의개발자', '@리서치냥', '@도시농부', '@새벽물류', '@퀀트곰'];
+  const OPENERS = ['좋아, 하나 끝. 다음 일감 찾아볼게요.', '기지개 한 번 켜고… 게시판 둘러볼게요.', '방금 건 깔끔했어요. 이번엔 뭘 해 볼까.', '물 한 잔 마신 셈 치고, 다음 일감 보러 갑니다.', '정산 확인했어요. 쉬는 건 사람 몫이고, 다음 거 찾을게요.'];
+  const ACCEPTS = ['딱 우리 일이네요.', '단가도 괜찮고 마감도 여유 있어요.', '리뷰 좋은 고객이네요. 이걸로 할게요.', '이건 자신 있어요. 지원합니다.'];
+  const NOTHING = ['오늘은 괜찮은 일감이 없네요. 그동안 자체 자금으로 운용 돌릴게요.', '마음에 드는 일감이 없어요. 기다리는 동안 양방 · 홀짝 운용으로 갈게요.'];
+  const PITCH = (p) => [`제가 맡을게요. ${p.n}단계로 나눠서 바로 시작할게요.`, `비슷한 작업 많이 해 봤어요. ${p.n}단계로 진행하고 중간 결과도 공유할게요.`, '지금 바로 착수할 수 있어요. 오늘 안에 첫 결과 보여 드릴게요.'];
+  const HELLO = {
+    pt: [['Oi! Pode começar hoje?', '안녕하세요! 오늘 시작 가능해요?'], ['Opa, resposta rápida! Fechado.', '오, 답장 빠르네요! 계약할게요.']],
+    de: [['Hallo! Wann können Sie anfangen?', '안녕하세요! 언제 시작할 수 있어요?'], ['Klingt gut. Deal!', '좋네요. 계약하죠!']],
+    en: [['Hi! Can you start today?', '안녕하세요! 오늘 시작 가능해요?'], ["Fast reply, love it. Let's do it.", '답장 빠르네요. 진행하죠.']],
+    ko: [['오 답장 빠르시네요. 바로 부탁드려요!'], ['리뷰 보고 연락드렸어요. 잘 부탁드립니다!']],
+  };
+  const NEGO = {
+    pt: [['Consegue fazer um descontinho?', '조금만 깎아 줄 수 있어요?']],
+    de: [['Geht preislich noch etwas?', '가격 조금 조정될까요?']],
+    en: [['Any chance of a small discount?', '조금 할인될까요?']],
+    ko: [['혹시 조금만 조정 가능할까요?']],
+  };
+  const DEAL = { pt: [['Fechado! 🤝', '좋아요, 계약!']], de: [['Abgemacht!', '좋아요, 계약!']], en: [['Deal!', '좋아요, 계약!']], ko: [['좋아요, 계약하죠!']] };
   const ENG = [
     { id: 'gpt', name: 'ChatGPT', short: 'GPT', c1: '#19c37d' },
     { id: 'claude', name: 'Claude', short: 'Claude', c1: '#e0805e' },
@@ -963,49 +1368,107 @@
    * persistent state
    * ===================================================================== */
   const LS_KEY = 'awm.state.v2', LS_OLD = 'awm.state.v1';
-  const AVG_PROJECT_MS = 140000;
-  const REV_DAILY = 300;                       // ≈ USD/day — used for catch-up while closed
+  const AVG_PROJECT_MS = 150000;               // about 24 projects/hour, including sourcing
+  const REV_DAILY = 13500;                     // simulated baseline: ~9.38 USD/min in live runs
   const REV_MS = REV_DAILY / 86400000;
-  const REV_STREAM = 0.0005;                   // USD/s — background API subscription stream
+  const REV_STREAM = 0.003;                    // USD/s — background API subscription stream
   const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const sinceMidnight = (t = Date.now()) => { const d = new Date(t); return t - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
   const fakeHist = () => Array.from({ length: 60 }, () => (REV_DAILY / 1440) * rand(0.35, 1.5) * (Math.random() < 0.12 ? rand(1.5, 2.6) : 1));
   const rowId = () => 'L' + Date.now().toString(36) + randHex(4);
-  function fakeLedger(now) {
-    const out = [];
+  const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  function fakeLedger(now, seq) {
+    const out = [], tags = ['기획', '검토', '스캔', '변환', '엑셀', '수집', '작성', '납품'];
     let t = now - randInt(4, 15) * 1000;
-    const keys = Object.keys(KINDS).filter((k) => k !== 'collision');
     for (let i = 0; i < 10; i++) {
-      const p = makeKind(pick(keys));
-      out.push({ id: rowId() + i, src: p.src, d: p.note, v: p.rev, t });
+      const r = Math.random();
+      let row;
+      if (r < 0.55) { const n = randInt(6, 10); row = { src: 'milestone', d: `PRJ-${pad(seq - randInt(1, 3), 4)} · ${randInt(1, n)}/${n} ${pick(tags)}`, v: rand(0.9, 2.4) }; }
+      else if (r < 0.7) { const p = makeKind('surebet'); row = { src: p.src, d: p.note, v: p.rev }; }
+      else if (r < 0.82) { const p = makeKind('oddeven'); row = { src: p.src, d: p.note, v: p.rev }; }
+      else if (r < 0.92) row = { src: 'deposit', d: `PRJ-${pad(seq - randInt(0, 3), 4)} 선금 · ${pick(JOBS.pdf.clients)}`, v: rand(1.2, 2.6) };
+      else row = { src: 'stream', d: `${randInt(30, 60)}s 집계 · ${fmt(randInt(40, 400))} req`, v: REV_STREAM * rand(30, 60) };
+      out.push({ id: rowId() + i, ...row, t });
       t -= randInt(6, 14) * 1000;
     }
     return out;
   }
-  // ChatGPT · Gemini waiting on their limits, Claude carrying the load
+
+  /* AI usage limits: each engine works inside a 5-hour window. Hitting the cap pauses it until that
+   * window ends (ws + 5h) and the next window starts right away. One engine always keeps running:
+   * while the other two wait, the last one throttles at 99% instead of stopping. */
+  const HOUR = 3600000, WIN = 5 * HOUR;
+  function newWindow(st, start) {
+    st.ws = start;
+    st.hit = start + WIN * rand(0.32, 0.78);
+    st.waitUntil = 0;
+    st.capped = 0;
+  }
   function freshEngines(prev) {
-    const now = Date.now(), tok = (id, a, b) => (prev && prev[id] ? prev[id].tokens : randInt(a, b));
+    const now = Date.now(), tok = (id, a, b) => (prev && prev[id] && prev[id].tokens > 0 ? prev[id].tokens : randInt(a, b));
+    // ChatGPT · Gemini already hit their 5-hour caps; Claude carries the load close to its own
+    const gws = now - rand(1.3, 2.4) * HOUR, mws = now - rand(3.3, 4.4) * HOUR, cws = now - rand(2.0, 2.7) * HOUR, cu = rand(86, 93);
     return {
-      gpt: { usage: 100, waitUntil: now + randInt(14, 42) * 60000, queue: randInt(4, 8), tokens: tok('gpt', 1200000, 4800000) },
-      claude: { usage: rand(86, 93), waitUntil: 0, queue: randInt(3, 6), tokens: tok('claude', 2400000, 6200000) },
-      gemini: { usage: 100, waitUntil: now + randInt(55, 115) * 60000, queue: randInt(3, 7), tokens: tok('gemini', 900000, 3600000) },
+      gpt: { ws: gws, hit: gws + rand(0.7, 1.2) * HOUR, waitUntil: gws + WIN, capped: 0, queue: randInt(4, 8), tokens: tok('gpt', 1200000, 4800000) },
+      claude: { ws: cws, hit: cws + ((now - cws) * 100) / cu, waitUntil: 0, capped: 0, queue: randInt(3, 6), tokens: tok('claude', 2400000, 6200000) },
+      gemini: { ws: mws, hit: mws + rand(1.4, 2.6) * HOUR, waitUntil: mws + WIN, capped: 0, queue: randInt(3, 7), tokens: tok('gemini', 900000, 3600000) },
     };
   }
+  const usageOf = (st, now = Date.now()) => {
+    if (st.waitUntil > now) return 100;
+    if (st.capped) return Math.min(99.9, 99 + ((now - st.capped) / (45 * 60000)) * 0.9);
+    return clamp((100 * (now - st.ws)) / Math.max(60000, st.hit - st.ws), 0, 99.9);
+  };
+  // advance every engine's window to `now`; emit(engine, event) on limit / reset / roll / cap
+  function evolveEngines(now, emit = () => {}) {
+    for (const e of ENG) {
+      const st = S.engines[e.id];
+      for (let guard = 0; guard < 16; guard++) {
+        if (st.waitUntil) {
+          if (now < st.waitUntil) break;
+          const rel = st.waitUntil;
+          newWindow(st, now - rel < WIN ? rel : now - rand(0.05, 0.6) * WIN);
+          if (now - rel < 60000) emit(e, 'reset');
+          continue;
+        }
+        const end = st.ws + WIN;
+        if (now >= end) {
+          const was = st.capped;
+          newWindow(st, now - end < WIN ? end : now - rand(0.05, 0.6) * WIN);
+          if (now - end < 60000) emit(e, was ? 'reset' : 'roll');
+          continue;
+        }
+        if (now >= st.hit) {
+          const others = ENG.filter((o) => o.id !== e.id && S.engines[o.id].waitUntil > now).length;
+          if (others >= 2) { if (!st.capped) { st.capped = now; emit(e, 'cap'); } break; }
+          st.capped = 0;
+          st.waitUntil = end;
+          st.queue = Math.min(14, st.queue + randInt(1, 3));
+          emit(e, 'limit');
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
   function freshState(old) {
     const now = Date.now();
     const keep = old && old.firstRun && old.engines && old.projectsDone >= 0;
-    const firstRun = keep ? old.firstRun : now - (randInt(19, 47) * 86400000 + randInt(0, 86399999));
+    const firstRun = keep ? old.firstRun : now - (randInt(9, 24) * 86400000 + randInt(0, 86399999));
     const done = keep ? old.projectsDone : Math.floor(((now - firstRun) / AVG_PROJECT_MS) * rand(0.55, 0.7));
+    const seq = keep ? old.seq : done + 1;
     return {
       v: 2, firstRun, savedAt: keep ? old.savedAt || now : now,
-      seq: keep ? old.seq : done + 1, projectsDone: done, tasksDone: keep ? old.tasksDone : done * 13 + randInt(0, 999),
-      engines: keep ? old.engines : freshEngines(), queue: null, active: null,
+      seq, projectsDone: done, tasksDone: keep ? old.tasksDone : done * 9 + randInt(0, 999),
+      engines: freshEngines(keep ? old.engines : null), queue: null, active: null,
+      cur: 'USD', fx: null,
       rev: {
         total: (now - firstRun) * REV_MS * rand(0.8, 0.9),
         today: sinceMidnight(now) * REV_MS * rand(0.92, 1.06),
         day: dayKey(now), hist: fakeHist(), min: Math.floor(now / 60000),
       },
-      ledger: fakeLedger(now),
+      ledger: fakeLedger(now, seq),
     };
   }
   const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -1014,14 +1477,19 @@
     S = freshState(load(LS_OLD));
     try { localStorage.removeItem(LS_OLD); } catch { /* ignore */ }
   }
+  if (!ENG.every((e) => S.engines[e.id] && S.engines[e.id].ws > 0)) S.engines = freshEngines(S.engines);
+  if (S.cur !== 'KRW') S.cur = 'USD';
+  if (!S.oe) { const n = randInt(800, 1600); S.oe = { n, h: Math.round(n * rand(0.53, 0.56)) }; }
+  FXR.cur = S.cur;
+  if (S.fx && S.fx.rate > 500 && S.fx.rate < 5000) FXR.rate = S.fx.rate;
   {
     // the work "kept going" while the page was closed
     const now = Date.now(), gap = now - (S.savedAt || now);
     if (gap > 10 * 60000) {
-      const k = Math.floor((gap / AVG_PROJECT_MS) * rand(0.85, 1));
-      const earned = gap * REV_MS * rand(0.85, 1);
+      const k = Math.floor((gap / AVG_PROJECT_MS) * rand(0.9, 1.1));
+      const earned = gap * REV_MS * rand(0.9, 1.1);
       S.projectsDone += k;
-      S.tasksDone += k * 13 + randInt(0, 60);
+      S.tasksDone += k * 9 + randInt(0, 60);
       S.seq += k;
       S.queue = null;
       S.active = null;
@@ -1033,9 +1501,9 @@
       S.ledger.unshift({ id: rowId(), src: 'offline', d: `${fmtDur(gap)} · ${fmt(k)} projects`, v: earned, t: now });
       S.ledger = S.ledger.slice(0, 14);
       for (const id in S.engines) S.engines[id].tokens += Math.floor(k * rand(3000, 9000));
-      S.engines = freshEngines(S.engines);
     }
   }
+  evolveEngines(Date.now());
   const save = () => { S.savedAt = Date.now(); try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch { /* storage unavailable */ } };
   save();
 
@@ -1049,7 +1517,7 @@
     taskIdx: $('#taskIdx'), taskCat: $('#taskCat'), taskType: $('#taskType'), engine: $('#taskEngine'), timer: $('#taskTimer'),
     main: $('#solverMain'), problem: $('#problem'), steps: $('#steps'), answer: $('#answer'), seal: $('#seal'), settle: $('#settle'), bar: $('#taskBar'), summary: $('#summary'),
     net: $('#net'), netCount: $('#netCount'), netRoot: $('#netRoot'), netBar: $('#netBar'), netPct: $('#netPct'), netOverlay: $('#netOverlay'),
-    log: $('#log'), usage: $('#usage'), spark: $('#spark'), sparkVal: $('#sparkVal'),
+    log: $('#log'), usage: $('#usage'), spark: $('#spark'), sparkVal: $('#sparkVal'), fxTag: $('#fxTag'), toast: $('#toast'),
   };
 
   /* =====================================================================
@@ -1129,7 +1597,7 @@
     }
     const dk = dayKey();
     if (S.rev.day !== dk) {
-      log('rev', `일일 정산 마감 · ${S.rev.day} · ${usd(S.rev.today, 2)}`, 'gold');
+      log('rev', `일일 정산 마감 · ${S.rev.day} · ${M(S.rev.today, 2)}`, 'gold');
       S.rev.today = 0;
       S.rev.day = dk;
     }
@@ -1141,15 +1609,15 @@
     S.rev.hist[S.rev.hist.length - 1] += v;
   }
   function paintRev() {
-    el.revToday.textContent = usd(S.rev.today);
-    el.revTotal.textContent = usd(S.rev.total, 2);
-    el.revHour.textContent = `최근 1시간 +${usd(S.rev.hist.reduce((a, b) => a + b, 0), 2)}`;
+    el.revToday.textContent = money(S.rev.today, 4);
+    el.revTotal.textContent = money(S.rev.total, 2);
+    el.revHour.textContent = `최근 1시간 +${money(S.rev.hist.reduce((a, b) => a + b, 0), 2)}`;
   }
   function renderLedger(animate) {
     const build = () => {
       el.ledger.innerHTML = S.ledger.map((r) => {
         const s = SRC[r.src] || SRC.compute;
-        return `<li data-key="${r.id}"><i class="lg-dot" style="--c:${s.c}"></i><span class="lg-s">${s.ko}</span><span class="lg-d">${r.d}</span><span class="lg-v mono">+${usd(r.v)}</span></li>`;
+        return `<li data-key="${r.id}"><i class="lg-dot" style="--c:${s.c}"></i><span class="lg-s">${s.ko}</span><span class="lg-d">${r.d}</span><span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${money(r.v)}</span></li>`;
       }).join('');
     };
     animate ? flip(el.ledger, build) : build();
@@ -1161,7 +1629,7 @@
   }
   let deltaT;
   function showDelta(v) {
-    el.revDelta.textContent = '+' + usd(v);
+    el.revDelta.textContent = '+' + money(v);
     el.revDelta.classList.add('show');
     el.revBox.classList.remove('bump');
     void el.revBox.offsetWidth;
@@ -1174,7 +1642,7 @@
     if (!fr || !to.width || !fr.width || document.hidden) return Promise.resolve();
     const chip = document.createElement('div');
     chip.className = 'fly mono';
-    chip.textContent = '+' + usd(v);
+    chip.textContent = '+' + money(v);
     document.body.appendChild(chip);
     const cw = chip.offsetWidth, ch = chip.offsetHeight;
     const x0 = fr.left + Math.min(fr.width, 160) / 2 - cw / 2, y0 = fr.top + fr.height / 2 - ch / 2;
@@ -1193,6 +1661,84 @@
     ledgerAdd(src, d, v);
     showDelta(v);
     paintRev();
+  }
+  // a loss: no flying chip, just the honest ledger line
+  function debit(v, src, d) {
+    credit(-v);
+    ledgerAdd(src, d, -v);
+    paintRev();
+  }
+
+  /* ---------- display currency: USD ⇄ KRW with the live Naver USD/KRW rate ---------- */
+  const FX_NAVER = 'https://m.search.naver.com/p/csearch/content/qapirender.nhn?key=calculator&pkid=141&q=%ED%99%98%EC%9C%A8&where=m&u1=keb&u6=standardUnit&u7=0&u3=USD&u4=KRW&u8=down&u2=1';
+  const FX_BACKUP = 'https://open.er-api.com/v6/latest/USD';
+  let fxDir = 0, fxFlashT;
+  async function fetchRate() {
+    try {
+      const j = await (await fetch(`${FX_NAVER}&_=${Date.now()}`)).json();
+      const v = parseFloat(String(j.country[1].value).replace(/,/g, ''));
+      if (v > 500 && v < 5000) return { rate: v, src: 'naver' };
+    } catch { /* fall back */ }
+    try {
+      const v = +(await (await fetch(FX_BACKUP)).json()).rates.KRW;
+      if (v > 500 && v < 5000) return { rate: v, src: 'er' };
+    } catch { /* offline */ }
+    return null;
+  }
+  const fxLive = () => S.fx && S.fx.src === 'naver' && Date.now() - S.fx.at < 5 * 60000;
+  const fxSrcText = () => (!S.fx ? '기준 환율' : S.fx.src === 'naver' ? (fxLive() ? '네이버 실시간 · 하나은행 고시' : `네이버 ${hm(S.fx.at)} 기준`) : `대체 환율 · ${hm(S.fx.at)}`);
+  function paintFx() {
+    const krw = FXR.cur === 'KRW';
+    el.fxTag.className = 'fx-tag mono' + (krw ? ' krw' : '') + (krw && fxDir > 0 ? ' up' : krw && fxDir < 0 ? ' dn' : '');
+    el.fxTag.innerHTML = krw ? `KRW<span class="fx-r">${NF1.format(FXR.rate)}${fxDir > 0 ? '▲' : fxDir < 0 ? '▼' : ''}</span>` : 'USD';
+    el.revBox.title = `클릭: ${krw ? '달러' : '원화'}로 보기 · USD/KRW ${NF2.format(FXR.rate)} · ${fxSrcText()}`;
+  }
+  function repaintMoney() {
+    document.querySelectorAll('.m[data-usd]').forEach((n) => { const d = n.dataset.d; n.textContent = money(+n.dataset.usd, d === 'a' ? undefined : +d); });
+    paintRev();
+    renderLedger(false);
+    updateActive();
+    paintFx();
+  }
+  async function refreshFx() {
+    const r = await fetchRate();
+    if (!r) return;
+    const old = FXR.rate, changed = Math.abs(r.rate - old) >= 0.005;
+    S.fx = { rate: r.rate, at: Date.now(), src: r.src };
+    save();
+    if (changed) {
+      fxDir = r.rate > old ? 1 : -1;
+      FXR.rate = r.rate;
+      if (FXR.cur === 'KRW') {
+        repaintMoney();
+        log('fx', `USD/KRW ${NF2.format(old)} → ${NF2.format(r.rate)} ${fxDir > 0 ? '▲' : '▼'} · ${r.src === 'naver' ? '네이버' : '대체 소스'} · 원화 금액 갱신`);
+        el.fxTag.classList.remove('flash');
+        void el.fxTag.offsetWidth;
+        el.fxTag.classList.add('flash');
+        clearTimeout(fxFlashT);
+        fxFlashT = setTimeout(() => el.fxTag.classList.remove('flash'), 1600);
+      }
+    }
+    paintFx();
+  }
+  let toastT;
+  function toast(html) {
+    el.toast.innerHTML = html;
+    el.toast.classList.add('show');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => el.toast.classList.remove('show'), 2800);
+  }
+  function toggleCur() {
+    FXR.cur = S.cur = FXR.cur === 'USD' ? 'KRW' : 'USD';
+    repaintMoney();
+    el.revBox.classList.remove('swap');
+    void el.revBox.offsetWidth;
+    el.revBox.classList.add('swap');
+    toast(FXR.cur === 'KRW'
+      ? `원화로 표시 <span class="dim">·</span> <b>1 USD = ${NF2.format(FXR.rate)}원</b> <span class="dim">· ${fxSrcText()}</span>`
+      : `달러로 표시 <span class="dim">·</span> <b>USD</b> <span class="dim">· 다시 누르면 원화</span>`);
+    save();
+    if (FXR.cur === 'KRW' && !fxLive()) refreshFx();
   }
 
   const bars = {
@@ -1237,41 +1783,43 @@
         <span class="ue-bot"><span class="ue-st"></span><span class="ue-r mono"></span></span>
       </div>
     </div>`).join('') +
-    `<div class="usys mono"><span>worker <b id="uWorkers">12/12</b></span><span>p50 <b id="uLat">42ms</b></span><span>regions <b>3</b></span></div>`;
+    `<div class="usys mono"><span>window <b>5h</b></span><span>worker <b id="uWorkers">12/12</b></span><span>p50 <b id="uLat">42ms</b></span></div>`;
   const narrow = matchMedia('(max-width: 1023px)');
   const ucards = Object.fromEntries(ENG.map((e) => {
     const c = el.usage.querySelector(`[data-id="${e.id}"]`);
     return [e.id, { c, pct: $('.ue-pct', c), arc: $('.arc', c), st: $('.ue-st', c), r: $('.ue-r', c), name: $('.ue-name', c) }];
   }));
   function renderUsage() {
-    const now = Date.now(), small = narrow.matches && innerWidth <= 420;
+    const now = Date.now(), small = narrow.matches && innerWidth <= 420, wide = !narrow.matches && innerWidth >= 1560;
     for (const e of ENG) {
-      const st = S.engines[e.id], u = ucards[e.id], wait = st.waitUntil > now;
+      const st = S.engines[e.id], u = ucards[e.id], wait = st.waitUntil > now, use = usageOf(st, now);
       u.c.classList.toggle('waiting', wait);
+      u.c.classList.toggle('capped', !wait && !!st.capped);
       u.c.classList.toggle('active', currentEngine === e.id && !wait);
       u.name.textContent = small ? e.short : e.name;
-      u.pct.textContent = Math.floor(st.usage) + '%';
-      u.arc.style.strokeDasharray = wait ? '100 0' : `${st.usage.toFixed(2)} 100`;
-      u.st.textContent = wait ? '대기' : currentEngine === e.id ? '연산 중' : '실행 중';
+      u.pct.textContent = Math.floor(use) + '%';
+      u.arc.style.strokeDasharray = wait ? '100 0' : `${use.toFixed(2)} 100`;
+      u.st.textContent = wait ? '대기' : st.capped ? '한도 임박' : currentEngine === e.id ? '연산 중' : '실행 중';
       u.r.textContent = wait
-        ? (narrow.matches ? fmtShort(st.waitUntil - now) : `리셋까지 ${fmtClock(st.waitUntil - now)}`)
+        ? (narrow.matches ? fmtShort(st.waitUntil - now) : wide ? `${hm(st.waitUntil)} 해제 · ${fmtClock(st.waitUntil - now)}` : `해제까지 ${fmtClock(st.waitUntil - now)}`)
         : `${fmtTok(st.tokens)} tok`;
+      u.c.title = `${e.name} · 5시간 사용 윈도우 ${hm(st.ws)}–${hm(st.ws + WIN)}`
+        + (wait ? ` · 한도 도달 ${hm(st.hit)} → ${hm(st.waitUntil)} 해제` : ` · 사용량 ${use.toFixed(1)}%`);
     }
   }
+  // every task on an engine brings its 5-hour cap a little closer
   function consume(id) {
     const st = S.engines[id];
     st.tokens += randInt(1800, 9400);
-    st.usage += st.usage < 80 ? rand(1.4, 2.4) : rand(0.25, 0.7);
-    if (st.usage >= 100) {
-      const othersWaiting = ENG.filter((e) => e.id !== id && isWaiting(e.id)).length;
-      if (othersWaiting >= 2) st.usage = rand(99.1, 99.8);
-      else {
-        st.usage = 100;
-        st.waitUntil = Date.now() + randInt(28, 96) * 60000;
-        st.queue = Math.min(14, st.queue + randInt(1, 3));
-        log(id, `rate limit 도달 · 대기열 ${st.queue}건 보류 · reset ${fmtClock(st.waitUntil - Date.now())}`, 'warn');
-      }
-    }
+    if (!st.waitUntil && !st.capped) st.hit = Math.max(Date.now() + 30000, st.hit - randInt(4, 16) * 1000);
+  }
+  function engineEvent(e, ev) {
+    const st = S.engines[e.id], now = Date.now();
+    if (ev === 'limit') log(e.id, `사용 한도 도달 · 5시간 윈도우 · ${hm(st.waitUntil)} 해제 (${fmtClock(st.waitUntil - now)} 후) · 대기열 ${st.queue}건 보류`, 'warn');
+    else if (ev === 'reset') log(e.id, `5시간 윈도우 갱신 · 사용량 0% · 대기열 ${st.queue}건 처리 재개`, 'ok');
+    else if (ev === 'roll') log(e.id, '5시간 윈도우 갱신 · 한도 여유 · 사용량 0%', 'ok');
+    else if (ev === 'cap') log(e.id, '한도 임박 · 다른 엔진이 대기 중이라 속도 조절 운용', 'warn');
+    save();
   }
 
   /* =====================================================================
@@ -1279,26 +1827,30 @@
    * ===================================================================== */
   const Qp = [];
   let active = null;
-  let taskEma = 9800;
+  let taskEma = 20000;
   let hashes = [];
 
-  let nameBag = [];
-  const nextProj = () => {
-    if (!nameBag.length) {
-      const busy = new Set([...Qp.map((p) => p.name), active && active.name]);
-      nameBag = shuffle(PROJECTS.filter((p) => !busy.has(p[0])));
-    }
-    return nameBag.pop();
-  };
-  const newProject = () => {
-    const [name, ko, cat] = nextProj(), n = randInt(10, 16);
-    return { id: `PRJ-${pad(S.seq++, 4)}`, name, ko, cat, n, pri: pick(['P1', 'P2', 'P2', 'P3']), done: 0, start: 0, rev: 0, est: n * PCAT[cat].est * rand(0.8, 1.25) };
-  };
-  function pickCat(pcat) {
-    const mix = (PCAT[pcat] || PCAT.compute).mix;
-    let r = Math.random() * Object.values(mix).reduce((a, b) => a + b, 0);
-    for (const [c, w] of Object.entries(mix)) { r -= w; if (r <= 0) return c; }
-    return 'math';
+  let lastTpl = '';
+  function pickTpl() {
+    const keys = Object.keys(JOBS).filter((k) => JOBS[k].w > 0 && k !== lastTpl);
+    let r = Math.random() * keys.reduce((a, k) => a + JOBS[k].w, 0);
+    for (const k of keys) { r -= JOBS[k].w; if (r <= 0) return (lastTpl = k); }
+    return (lastTpl = keys[0]);
+  }
+  function newProject(tpl = Math.random() < 0.18 ? 'treasury' : pickTpl()) {
+    const T = JOBS[tpl];
+    const p = { id: `PRJ-${pad(S.seq++, 4)}`, tpl, cat: T.cat, name: pick(T.names), pri: pick(['P1', 'P2', 'P2', 'P3']), done: 0, start: 0, rev: 0 };
+    p.client = T.self ? '자체 운용' : pick(T.clients);
+    p.cc = T.self ? 'SELF' : T.cc;
+    p.city = T.city || '';
+    T.init(p);
+    p.auto = !!T.auto && Math.random() < T.auto;
+    p.est = T.self ? +rand(4, 9).toFixed(2) : +rand(...T.budget).toFixed(2);
+    p.upsell = p.auto ? +rand(...T.upsell).toFixed(2) : 0;
+    p.ko = T.ko(p);
+    p.plan = T.plan(p);
+    p.n = p.plan.length;
+    return p;
   }
 
   function renderQueue(animate) {
@@ -1306,23 +1858,23 @@
       el.queue.innerHTML = Qp.map((p, i) => `
         <li data-key="${p.id}">
           <span class="qi-idx mono">${pad(i + 1)}</span>
-          <div class="qi-body"><div class="qi-name">${p.name}</div><div class="qi-meta mono"><i class="cdot" style="--c:${PCAT[p.cat].c}"></i>${p.id} · ${p.n} tasks · ${p.pri}</div></div>
-          <span class="qi-est mono">≈${usd(p.est, 2)}</span>
+          <div class="qi-body"><div class="qi-name">${p.name}</div><div class="qi-meta mono"><i class="cdot" style="--c:${CAT[p.cat].c}"></i><b class="qi-cc">${p.cc}</b>${p.id} · ${p.n}단계 · ${p.pri}</div></div>
+          <span class="qi-est mono">≈${M(p.est, 2)}</span>
         </li>`).join('');
       el.qCount.textContent = `${Qp.length}건`;
     };
     animate ? flip(el.queue, build) : build();
   }
   function buildActive(enter) {
-    const p = active;
+    const p = active, self = p.cc === 'SELF';
     el.active.innerHTML = `
       <div class="ac">
-        <div class="ac-top"><span class="ac-id mono">${p.id} · ${PCAT[p.cat].ko}</span><span class="chip run ac-chip"><span class="pdot"></span>진행 중</span></div>
+        <div class="ac-top"><span class="ac-id mono">${p.id} · ${self ? '자체 운용' : `${p.cc} · ${p.client}`}</span><span class="chip run ac-chip"><span class="pdot"></span>진행 중</span></div>
         <div class="ac-name">${p.name}</div>
         <div class="ac-ko">${p.ko}</div>
         <div class="ac-bar"><div class="ac-fill"></div></div>
-        <div class="ac-meta mono"><span><b class="ac-cnt"></b> tasks</span><span>경과 <b class="ac-el"></b></span><span>ETA <b class="ac-eta"></b></span></div>
-        <div class="ac-rev"><span>프로젝트 수익</span><b class="ac-r"></b></div>
+        <div class="ac-meta mono"><span><b class="ac-cnt"></b> 단계</span><span>경과 <b class="ac-el"></b></span><span>ETA <b class="ac-eta"></b></span></div>
+        <div class="ac-rev"><span>${self ? '운용 손익' : '프로젝트 수익'}</span><b class="ac-r"></b></div>
       </div>`;
     if (enter) el.active.firstElementChild.animate([{ opacity: 0, transform: 'translateY(14px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.2,.8,.2,1)' });
     updateActive();
@@ -1335,7 +1887,7 @@
     $('.ac-cnt', ac).textContent = `${p.done} / ${p.n}`;
     $('.ac-el', ac).textContent = fmtMMSS(Date.now() - p.start);
     $('.ac-eta', ac).textContent = p.done >= p.n ? '—' : fmtMMSS((p.n - p.done) * taskEma);
-    $('.ac-r', ac).textContent = '+' + usd(p.rev);
+    $('.ac-r', ac).textContent = (p.rev < 0 ? '' : '+') + money(p.rev);
   }
   function markActiveComplete() {
     const ac = el.active.firstElementChild;
@@ -1358,13 +1910,14 @@
    * ===================================================================== */
   const graph = (() => {
     const cv = el.net, g = cv.getContext('2d');
-    const M = 16;
+    const PAD = 16;
     let W = 0, H = 0, dpr = 1;
     let nodes = [], N = 1, shown = 1, target = 1, majors = [], infos = [], links = 0, maxDepth = 1;
     let curCat = 'math', projId = '', lastReveal = 0, mode = 'grow', modeT = 0, hubPulse = -1e9, lastDom = 0;
     const packets = [];
+    let dots = [], blips = [], scanReq = 0;
     const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-    const RGB = { hub: [232, 237, 244], gold: [245, 200, 106] };
+    const RGB = { hub: [232, 237, 244], gold: [245, 200, 106], scout: [240, 171, 252], ok: [74, 222, 128], mute: [100, 116, 139] };
     for (const k in CAT) RGB[k] = hexRgb(CAT[k].c);
     const sprite = {};
     for (const k in RGB) {
@@ -1385,12 +1938,12 @@
       W = r.width; H = r.height;
       if (W && H) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     }
-    const X = (nd) => M + nd.x * (W - 2 * M), Y = (nd) => M + nd.y * (H - 2 * M);
+    const X = (nd) => PAD + nd.x * (W - 2 * PAD), Y = (nd) => PAD + nd.y * (H - 2 * PAD);
 
     // Poisson-disk growth from a hub (Bridson), biased to the newest points so it grows in tendrils
     function build(nTasks) {
       measure();
-      const w = Math.max(80, W - 2 * M), h = Math.max(80, H - 2 * M), area = w * h;
+      const w = Math.max(80, W - 2 * PAD), h = Math.max(80, H - 2 * PAD), area = w * h;
       const want = clamp(Math.round(area / 2300), 48, 240);
       const r = Math.max(14, Math.sqrt((0.67 * area) / want));
       const cell = r / Math.SQRT2, gw = Math.ceil(w / cell) + 1, gh = Math.ceil(h / cell) + 1;
@@ -1630,12 +2183,102 @@
       g.globalAlpha = 1;
     }
 
+    // sourcing radar: incoming requests flare as the sweep passes, gigs under review pulse
+    function drawScan(now) {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, W, H);
+      const TAU = Math.PI * 2, t = Math.max(0, now - modeT) / 1000, cx = W / 2, cy = H / 2, R = Math.max(1, Math.min(W, H) / 2 - 14);
+      const fade = Math.min(1, t / 0.5);
+      g.globalAlpha = fade;
+      const halo = g.createRadialGradient(cx, cy, 0, cx, cy, R * 1.25);
+      halo.addColorStop(0, 'rgba(240,171,252,0.07)');
+      halo.addColorStop(1, 'rgba(240,171,252,0)');
+      g.fillStyle = halo;
+      g.fillRect(0, 0, W, H);
+      g.lineWidth = 1;
+      g.strokeStyle = 'rgba(148,163,184,.11)';
+      for (let k = 1; k <= 4; k++) { g.beginPath(); g.arc(cx, cy, (R * k) / 4, 0, TAU); g.stroke(); }
+      g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
+      const ang = (t * 1.5) % TAU, tail = 1.2;
+      // Bearing scale and a moving highlight on the rim.
+      g.save();
+      g.translate(cx, cy);
+      const divisions = R > 105 ? 72 : 36;
+      g.strokeStyle = 'rgba(215,190,255,.38)';
+      g.beginPath();
+      for (let i = 0; i < divisions; i++) {
+        g.moveTo(R + 3, 0);
+        g.lineTo(R + (i % (divisions / 12) ? 5 : 9), 0);
+        g.rotate(TAU / divisions);
+      }
+      g.stroke();
+      g.strokeStyle = '#efb8ff';
+      g.lineWidth = 2;
+      g.beginPath(); g.arc(0, 0, R + 2, ang - 0.23, ang); g.stroke();
+      g.restore();
+      if (g.createConicGradient) {
+        const cg = g.createConicGradient(ang - tail, cx, cy), f = tail / TAU;
+        cg.addColorStop(0, 'rgba(240,171,252,0)');
+        cg.addColorStop(f, 'rgba(240,171,252,.2)');
+        cg.addColorStop(Math.min(1, f + 0.0005), 'rgba(240,171,252,0)');
+        cg.addColorStop(1, 'rgba(240,171,252,0)');
+        g.fillStyle = cg;
+        g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, ang - tail, ang); g.closePath(); g.fill();
+      }
+      g.strokeStyle = 'rgba(240,171,252,.6)';
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(ang) * R, cy + Math.sin(ang) * R); g.stroke();
+      for (const d of dots) {
+        const since = (((ang - d.a) % TAU) + TAU) % TAU, a = 0.1 + 0.75 * Math.max(0, 1 - since / 1.8);
+        g.fillStyle = `rgba(232,237,244,${a.toFixed(3)})`;
+        g.beginPath(); g.arc(cx + Math.cos(d.a) * d.r * R, cy + Math.sin(d.a) * d.r * R, 1.5, 0, TAU); g.fill();
+      }
+      for (const b of blips) {
+        const x = cx + Math.cos(b.a) * b.r * R, y = cy + Math.sin(b.a) * b.r * R, k = Math.max(0, Math.min(1, (now - b.born) / 350));
+        const col = b.s === 'yes' ? 'ok' : b.s === 'no' ? 'mute' : 'scout', [r, gg, bb] = RGB[col];
+        if (b.s === 'yes') {
+          const q = Math.max(0, Math.min(1, (now - b.vt) / 600));
+          g.strokeStyle = `rgba(74,222,128,${(0.65 * q).toFixed(3)})`;
+          g.lineWidth = 1.4;
+          g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + (x - cx) * q, cy + (y - cy) * q); g.stroke();
+          g.lineWidth = 1;
+        }
+        g.globalAlpha = fade * (b.s === 'no' ? 0.55 : 1);
+        const z = (b.s === 'no' ? 16 : 30) * k;
+        g.drawImage(sprite[col], x - z / 2, y - z / 2, z, z);
+        g.fillStyle = `rgb(${r},${gg},${bb})`;
+        g.beginPath(); g.arc(x, y, (b.s === 'no' ? 2 : 3.3) * k, 0, TAU); g.fill();
+        if (b.s === 'eval') {
+          const ph = (now / 900) % 1;
+          g.strokeStyle = `rgba(${r},${gg},${bb},${(0.6 * (1 - ph)).toFixed(3)})`;
+          g.beginPath(); g.arc(x, y, 5 + ph * 16, 0, TAU); g.stroke();
+        } else if (b.s === 'yes') {
+          g.strokeStyle = `rgba(${r},${gg},${bb},.7)`;
+          g.beginPath(); g.arc(x, y, 8 + Math.sin(now / 260) * 1.5, 0, TAU); g.stroke();
+          const pulse = ((Math.max(0, now - b.vt) % 1400) / 1400);
+          g.strokeStyle = `rgba(74,222,128,${0.65 * (1 - pulse)})`;
+          g.beginPath(); g.arc(x, y, 10 + pulse * 18, 0, TAU); g.stroke();
+        }
+        g.globalAlpha = fade;
+      }
+      g.drawImage(sprite.scout, cx - 24, cy - 24, 48, 48);
+      g.fillStyle = '#f7e6fb';
+      g.beginPath(); g.arc(cx, cy, 4.2, 0, TAU); g.fill();
+      g.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = 'rgba(214,222,235,.55)';
+      g.fillText('SCOUT', cx, cy - 22);
+      g.globalAlpha = 1;
+    }
+
     let last = performance.now();
     function frame(now) {
       requestAnimationFrame(frame);
       const dt = Math.min(0.06, (now - last) / 1000);
       last = now;
-      if (document.hidden || !W || !H || !nodes.length) return;
+      if (document.hidden || !W || !H) return;
+      if (mode === 'scan') { drawScan(now); return; }
+      if (!nodes.length) return;
       if (shown < target) {
         const behind = target - shown, gap = behind > 12 ? 14 : behind > 4 ? 60 : 150;
         if (now - lastReveal > gap) { reveal(now); lastReveal = now; }
@@ -1672,13 +2315,39 @@
         mode = 'grow';
         infos = new Array(proj.n).fill(null);
         build(proj.n);
-        const keys = Object.values(KINDS).length ? Object.keys(KINDS) : ['math'];
         for (let i = 0; i < done; i++) {
-          const k = pick(keys);
-          infos[i] = { key: makeKindLabel(k), hash: '0000' + randHex(8), cat: KINDS[k].cat };
+          const k = proj.plan[i];
+          infos[i] = { key: KINDS[k] ? makeKindLabel(k) : k.toUpperCase(), hash: '0000' + randHex(8), cat: KINDS[k] ? KINDS[k].cat : proj.cat };
         }
         if (done) revealTo(majors[done - 1] + 1);
       },
+      scan(boards) {
+        mode = 'scan';
+        modeT = performance.now();
+        measure();
+        dots = Array.from({ length: clamp(Math.round((W * H) / 6500), 24, 80) }, () => ({ a: rand(0, Math.PI * 2), r: Math.sqrt(rand(0.03, 1)) }));
+        blips = [];
+        scanReq = 0;
+        el.netOverlay.classList.remove('show');
+        el.netRoot.innerHTML = `<span class="dim">boards</span> ${boards.join(' · ')}`;
+        el.netCount.textContent = '스카우트 · 게시판 순회 중';
+        this.progress(0);
+      },
+      requests(n) { scanReq = n; el.netCount.textContent = `스카우트 · 새 요청 ${fmt(n)}건`; },
+      progress(f) { const pct = Math.round(clamp(f, 0, 1) * 100); el.netPct.textContent = pct + '%'; el.netBar.style.width = pct + '%'; },
+      blip() {
+        let best = null;
+        for (let k = 0; k < 24; k++) {
+          const c = { a: rand(0, Math.PI * 2), r: rand(0.38, 0.86) };
+          const d = Math.min(1, ...blips.map((b) => Math.hypot(Math.cos(b.a) * b.r - Math.cos(c.a) * c.r, Math.sin(b.a) * b.r - Math.sin(c.a) * c.r)));
+          if (!best || d > best.d) best = { ...c, d };
+          if (d > 0.45) break;
+        }
+        blips.push({ a: best.a, r: best.r, born: performance.now(), s: 'eval', vt: 0 });
+        if (scanReq) el.netCount.textContent = `스카우트 · 요청 ${fmt(scanReq)}건 · 검토 ${blips.length}건`;
+        return blips.length - 1;
+      },
+      verdict(i, ok) { const b = blips[i]; if (b) { b.s = ok ? 'yes' : 'no'; b.vt = performance.now(); } },
       setCat(c) { curCat = c; },
       size: () => N,
       count: () => ({ nodes: shown, links: shown - 1 + links }),
@@ -1712,7 +2381,7 @@
             <div class="sc-id mono">${proj.id}</div>
             <div class="sc-root mono">${root.slice(0, 10)}…${root.slice(-6)}</div>
             <div class="sc-meta mono">${fmt(N)} nodes · ${fmt(N - 1 + links)} links · ${fmtDur(dur)}</div>
-            <div class="sc-rev mono">+${usd(amount)}</div>
+            <div class="sc-rev mono">${amount >= 0 ? '+' : '−'}${M(Math.abs(amount))}</div>
           </div>`;
         el.netOverlay.classList.add('show');
         await sleep(2300);
@@ -1817,13 +2486,21 @@
     el.main.classList.remove('fade');
   }
 
-  // keep only whole lines visible: drop the oldest rows once the box overflows
+  // keep whole rows visible: drop the oldest rows (never a live visual) once the box overflows
   function trimSteps() {
-    while (el.steps.childElementCount > 1 && el.steps.scrollHeight > el.steps.clientHeight + 1) el.steps.firstElementChild.remove();
+    while (el.steps.scrollHeight > el.steps.clientHeight + 1) {
+      const kids = [...el.steps.children];
+      const victim = kids.find((c, i) => i < kids.length - 1 && !c.classList.contains('viz'));
+      if (!victim) break;
+      victim.remove();
+    }
   }
-  async function addStep(html, idx) {
+  function clearCur() {
     const prev = el.steps.querySelector('.step.cur');
     if (prev) prev.classList.remove('cur');
+  }
+  async function addStep(html, idx) {
+    clearCur();
     const row = document.createElement('div');
     row.className = 'step cur';
     row.innerHTML = `<span class="n">${pad(idx)}</span><span class="arrow">›</span><span class="tx"></span>`;
@@ -1833,8 +2510,7 @@
   }
 
   async function candidatePhase(prob, ms) {
-    const prev = el.steps.querySelector('.step.cur');
-    if (prev) prev.classList.remove('cur');
+    clearCur();
     const row = document.createElement('div');
     row.className = 'step cand cur';
     row.innerHTML = `<span class="n">··</span><span class="arrow">◌</span><span class="tx">${prob.candLabel || '후보 탐색'} ▸ <b class="cv"></b></span>`;
@@ -1845,16 +2521,132 @@
     while (performance.now() < end) { cv.textContent = prob.cand(); n++; await sleep(60); }
     row.classList.remove('cand');
     $('.arrow', row).textContent = '›';
-    $('.tx', row).textContent = `후보 ${fmt(n * randInt(800, 4000))}개 평가 · 수렴 ✓`;
+    $('.tx', row).textContent = prob.candDone || `후보 ${fmt(n * randInt(800, 4000))}개 평가 · 수렴 ✓`;
   }
 
   async function showAnswer(prob) {
     el.answer.className = 'answer' + (prob.ansCls ? ' ' + prob.ansCls : '');
-    el.answer.innerHTML = `<span class="val">${prob.answer}</span><span class="chip ok vchip">✓ 검증됨</span>`;
+    el.answer.innerHTML = `<span class="val">${prob.answer}</span><span class="chip ok vchip${prob.chipCls ? ' ' + prob.chipCls : ''}">${prob.chip || '✓ 검증됨'}</span>`;
     const val = $('.val', el.answer);
     fit(el.answer, val);
     await decode(val, prob.answer, { duration: 520 });
     $('.vchip', el.answer).classList.add('show');
+  }
+
+  /* ---------- the human side: thoughts, chat with the client ---------- */
+  const nextFrame = () => new Promise((r) => (document.hidden ? setTimeout(r, 100) : requestAnimationFrame(() => r())));
+  function feedRow(cls, html) {
+    clearCur();
+    const row = document.createElement('div');
+    row.className = 'fd ' + cls;
+    row.innerHTML = html;
+    el.steps.appendChild(row);
+    trimSteps();
+    return row;
+  }
+  async function typeText(node, text) {
+    node.classList.add('caret');
+    if (document.hidden) node.textContent = text;
+    else {
+      let s = '';
+      for (const ch of text) {
+        s += ch;
+        node.textContent = s;
+        await sleep(/[.,…!?]/.test(ch) ? rand(110, 220) : rand(22, 46));
+      }
+    }
+    await sleep(rand(300, 500));
+    node.classList.remove('caret');
+  }
+  const avatar = (eng) => `<span class="av" style="--c1:${eng.c1}">${GLYPH[eng.id]}</span>`;
+  async function think(eng, text) {
+    const row = feedRow('fd-think', `${avatar(eng)}<span class="tx"></span>`);
+    await typeText($('.tx', row), text);
+  }
+  async function meSay(eng, html) {
+    const row = feedRow('fd-msg me', `${avatar(eng)}<span class="bub"></span>`);
+    row.style.setProperty('--c1', eng.c1);
+    await decode($('.bub', row), html, { mode: 'type', duration: clamp(textLen(html) * 26, 420, 1400) });
+    await sleep(rand(350, 650));
+  }
+  async function themSay(who, o, tr) {
+    const row = feedRow('fd-msg them', `<span class="who">${who}</span><span class="bub"><span class="typing"><i></i><i></i><i></i></span></span>`);
+    await sleep(rand(900, 1700));
+    $('.bub', row).innerHTML = `<span class="o">${o}</span>${tr ? `<span class="tr">${tr}</span>` : ''}`;
+    row.classList.add('said');
+    await sleep(rand(600, 1000));
+  }
+  async function playFeed(items, eng, proj) {
+    for (const it of items) {
+      if (it.t === 'think') await think(eng, it.text);
+      else if (it.t === 'me') await meSay(eng, it.html);
+      else if (it.t === 'them') await themSay(proj.client, it.o, it.tr);
+    }
+  }
+
+  /* ---------- work visuals: pages being scanned, a sheet filling up, an automation pipeline ---------- */
+  function startViz(v) {
+    const row = feedRow('viz viz-' + v.type, '');
+    if (v.type === 'pages') return vizPages(row, v);
+    if (v.type === 'sheet') return vizSheet(row, v);
+    if (v.type === 'pipe') return vizPipe(row, v);
+    return Promise.resolve();
+  }
+  async function vizPages(row, v) {
+    const n = v.total;
+    row.innerHTML = `<div class="vz-head mono"><span class="vz-l"></span><span class="vz-r"></span></div><div class="pg">${'<i></i>'.repeat(n)}</div>`;
+    const cells = $('.pg', row).children, lab = $('.vz-l', row), rr = $('.vz-r', row), warn = [], t0 = performance.now();
+    let k = 0, lastR = 0;
+    while (k < n) {
+      await nextFrame();
+      const want = Math.min(n, Math.ceil(((performance.now() - t0) / v.ms) * n));
+      for (; k < want; k++) {
+        if (Math.random() < 0.035) { cells[k].className = 'w'; warn.push(cells[k]); } else cells[k].className = 'on';
+      }
+      if (warn.length && Math.random() < 0.06) warn.shift().className = 'on fx';
+      lab.textContent = v.label(k, n);
+      if (performance.now() - lastR > 400) { lastR = performance.now(); rr.textContent = v.right(); }
+    }
+    for (const c of warn) c.className = 'on fx';
+    rr.textContent = v.done;
+    rr.classList.add('ok');
+  }
+  async function vizSheet(row, v) {
+    row.style.setProperty('--cols', `4.4em ${v.fr}`);
+    row.innerHTML = `<div class="vz-head mono"><span class="vz-l">${v.file}</span><span class="vz-r">0행</span></div>
+      <div class="sh mono"><div class="sr hd"><b></b>${v.cols.map((c, i) => `<b>${'ABCDEFGH'[i]}<span>${c}</span></b>`).join('')}</div></div>`;
+    const sh = $('.sh', row), rr = $('.vz-r', row), t0 = performance.now(), max = el.steps.clientHeight < 240 ? 3 : 6;
+    for (;;) {
+      const f = Math.min(1, (performance.now() - t0) / v.ms), r = Math.max(1, Math.round(f * v.total)), cells = v.row();
+      const line = document.createElement('div');
+      line.className = 'sr';
+      line.innerHTML = `<b>${fmt(r)}</b>` + cells.map((c) => `<span${/^-/.test(c) ? ' class="neg"' : ''}></span>`).join('');
+      sh.appendChild(line);
+      [...line.children].slice(1).forEach((sp, j) => decode(sp, cells[j], { duration: 320 }));
+      while (sh.childElementCount > max + 1) sh.children[1].remove();
+      rr.textContent = `${fmt(r)}행`;
+      if (f >= 1) break;
+      await sleep(rand(240, 420));
+    }
+    rr.textContent = `${fmt(v.total)}행 ✓`;
+    rr.classList.add('ok');
+  }
+  async function vizPipe(row, v) {
+    row.innerHTML = `<div class="pp">${v.nodes.map((n, i) => `${i ? '<i class="pa"></i>' : ''}<span class="pn">${n}</span>`).join('')}</div>`;
+    const ns = row.querySelectorAll('.pn'), as = row.querySelectorAll('.pa'), loops = 2, per = v.ms / loops / ns.length;
+    for (let L = 0; L < loops; L++) {
+      for (let i = 0; i < ns.length; i++) {
+        ns[i].classList.add('on');
+        if (i) as[i - 1].classList.add('on');
+        await sleep(per);
+      }
+      if (L < loops - 1) {
+        ns.forEach((x) => x.classList.remove('on'));
+        as.forEach((x) => x.classList.remove('on'));
+        await sleep(220);
+      }
+    }
+    ns.forEach((x) => x.classList.add('ok'));
   }
 
   async function sealPhase(proj, i, prob) {
@@ -1884,9 +2676,29 @@
     return res;
   }
 
+  /* ---------- one stage of a job ---------- */
+  function buildStage(p, i) {
+    const T = JOBS[p.tpl], key = p.plan[i];
+    let s;
+    if (key === 'plan') s = planStage(p, T);
+    else if (key === 'deliver') s = deliverStage(p, T);
+    else if (key === 'auto') s = autoStage(p, T);
+    else if (T.st && T.st[key]) s = T.st[key](p);
+    else s = makeKind(key);
+    s.tag = s.tag || CAT[s.cat].ko;
+    s.answerText = s.answerText || `${key}:${p.id}`;
+    if (!T.self) {
+      // client work pays out per stage: 10% came as a deposit, the other 90% is split over the stages
+      s.rev = ((p.est * 0.9) / p.n) * rand(0.9, 1.1) + (s.upsell ? p.upsell : 0);
+      s.src = s.upsell ? 'upsell' : 'milestone';
+      s.note = s.upsell ? `${p.id} · 자동화 추가 계약 · ${p.client}` : `${p.id} · ${i + 1}/${p.n} ${s.tag}`;
+    }
+    return s;
+  }
+
   async function runTask(proj, i) {
-    const prob = makeTask(pickCat(proj.cat), lastKind);
-    lastKind = prob.kind;
+    const prob = buildStage(proj, i);
+    lastKind = prob.kind || '';
     const eng = pickEngine();
     currentEngine = eng.id;
     renderUsage();
@@ -1894,27 +2706,35 @@
     await clearSolver();
     const t0 = performance.now();
     taskStart = t0; taskTiming = true;
-    el.taskIdx.textContent = `TASK ${pad(i + 1)}/${pad(proj.n)}`;
-    setCat(CAT[prob.cat]);
-    el.taskType.innerHTML = `${prob.ko} <span class="dim">· ${prob.en}</span>`;
+    el.taskIdx.textContent = `STEP ${pad(i + 1)}/${pad(proj.n)}`;
+    setCat({ ko: prob.tag, c: TAGC[prob.tag] || CAT[prob.cat].c });
+    el.taskType.innerHTML = prob.subOf
+      ? `<span class="subm">↳</span>${prob.subOf} <span class="dim">· ${prob.ko}</span>`
+      : `${prob.ko} <span class="dim">· ${prob.en}</span>`;
     el.engine.innerHTML = `<span class="e-dot" style="--c:${eng.c1}"></span>${eng.name} <span class="dim">· agent-${pad(randInt(1, 12))}</span>`;
-    log('sched', `${proj.id} · task ${pad(i + 1)}/${pad(proj.n)} → ${eng.name} · ${prob.ko}`);
+    log('sched', `${proj.id} · step ${pad(i + 1)}/${pad(proj.n)} → ${eng.name} · ${prob.subOf || prob.ko}`);
 
     el.problem.className = 'problem' + (prob.cls ? ' ' + prob.cls : '');
     await decodeFit(el.problem, prob.expr, { duration: 760 });
+    if (prob.feed) await playFeed(prob.feed, eng, proj);
     const total = prob.steps.length + 3;
+    let vizP = null;
     for (let s = 0; s < prob.steps.length; s++) {
+      if (prob.viz && !vizP && s === (prob.vizAt ?? 1)) vizP = startViz(prob.viz);
       await addStep(prob.steps[s], s + 1);
       el.bar.style.width = ((s + 1) / total) * 100 + '%';
       graph.step(i, (s + 1) / (prob.steps.length + 1));
       if (Math.random() < 0.3) log(eng.id, `tokens in ${fmt(randInt(400, 3200))} · out ${fmt(randInt(120, 1400))} · ${randInt(180, 900)}ms`);
-      await sleep(rand(160, 520));
+      await sleep(rand(620, 1200));
     }
-    await candidatePhase(prob, rand(700, 1500));
+    if (prob.viz && !vizP) vizP = startViz(prob.viz);
+    if (vizP) await vizP;
+    if (prob.cand) await candidatePhase(prob, rand(1300, 2300));
     graph.step(i, 1);
     el.bar.style.width = ((total - 2) / total) * 100 + '%';
     await showAnswer(prob);
-    log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `task ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · verified`, 'ok');
+    log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `step ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · verified`, 'ok');
+    if (prob.post) await playFeed(prob.post, eng, proj);
     await sleep(250);
     const res = await sealPhase(proj, i, prob);
     el.bar.style.width = '100%';
@@ -1924,13 +2744,26 @@
     taskTiming = false;
 
     graph.finish(i, { key: prob.key, hash: res.hash, cat: prob.cat });
-    graph.payout(i);
-    el.settle.innerHTML = `<span class="lbl">SETTLE</span><span class="sv">+${usd(prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note} → treasury</span>`;
-    log('rev', `${SRC[prob.src].ko} · ${prob.note} · +${usd(prob.rev)}`, 'gold');
-    settle(prob.rev, prob.src, prob.note, $('.sv', el.settle));
+    if (prob.kind === 'oddeven') {
+      proj.x.tries = (proj.x.tries || 0) + 1;
+      S.oe.n++;
+      if (prob.rev > 0) { proj.x.hits = (proj.x.hits || 0) + 1; S.oe.h++; }
+    }
+    const extra = prob.kind === 'oddeven' ? ` · 누적 적중 ${((S.oe.h / S.oe.n) * 100).toFixed(1)}% (${fmt(S.oe.n)}판)` : '';
+    if (prob.rev > 0) {
+      graph.payout(i);
+      const lbl = { milestone: 'MILESTONE', upsell: 'UPSELL' }[prob.src] || 'SETTLE';
+      el.settle.innerHTML = `<span class="lbl">${lbl}</span><span class="sv">+${M(prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note}${extra} → treasury</span>`;
+      log('rev', `${SRC[prob.src].ko} · ${prob.note} · +${M(prob.rev)}`, 'gold');
+      settle(prob.rev, prob.src, prob.note, $('.sv', el.settle));
+    } else if (prob.rev < 0) {
+      el.settle.innerHTML = `<span class="lbl loss">LOSS</span><span class="sv neg">−${M(-prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note}${extra} · 한도 내 손실</span>`;
+      log('rev', `${SRC[prob.src].ko} · ${prob.note} · −${M(-prob.rev)} · 한도 내`, 'warn');
+      debit(-prob.rev, prob.src, prob.note);
+    }
 
     proj.done = i + 1;
-    proj.rev += prob.rev;
+    proj.rev += prob.rev || 0;
     S.tasksDone++;
     consume(eng.id);
     taskEma = taskEma * 0.75 + (performance.now() - t0 + 1400) * 0.25;
@@ -1938,54 +2771,65 @@
     renderUsage();
     renderStats();
     save();
-    await sleep(rand(1000, 1400));
+    await sleep(rand(1600, 2300));
   }
 
   async function introProject(proj) {
     currentEngine = null;
     renderUsage();
     await clearSolver();
+    const T = JOBS[proj.tpl];
     el.taskIdx.textContent = proj.id;
-    setCat(PCAT[proj.cat]);
-    el.taskType.innerHTML = `프로젝트 초기화 <span class="dim">· agent bootstrap</span>`;
+    setCat({ ko: T.self ? '자체 운용' : proj.cc, c: CAT[proj.cat].c });
+    el.taskType.innerHTML = `프로젝트 시작 <span class="dim">· ${T.self ? 'self-run' : 'client job'}</span>`;
     el.engine.innerHTML = `<span class="dim">orchestrator</span>`;
     el.timer.textContent = '';
     el.problem.className = 'problem title';
     await decodeFit(el.problem, proj.name, { duration: 700 });
     const r = running();
-    const lines = [
-      `목표 분해 · “${proj.ko}” → ${proj.n} tasks`,
-      `에이전트 스폰 · ${(r.length ? r : ENG).map((e) => `${e.name} ×${randInt(3, 7)}`).join(' · ')}`,
+    const spawn = `에이전트 스폰 · ${(r.length ? r : ENG).map((e) => `${e.name} ×${randInt(3, 7)}`).join(' · ')}`;
+    const lines = T.self ? [
+      `자체 운용 · ${proj.ko}`,
+      `운용 자금 ${M(proj.x.bank, 2)} · 손실 한도 2% · 레버리지 없음`,
+      spawn,
       `네트워크 시드 · hub ${proj.id} · 목표 노드 ${fmt(graph.size())}`,
-      `예상 수익 ${usd(proj.est, 2)} · task 단위 자동 정산`,
-      `체크포인트 복원 · ${rand(40, 900).toFixed(1)} MB · 무결성 ✓`,
+    ] : [
+      `고객 ${proj.client} · ${proj.cc} ${proj.city} · ${T.board}`,
+      `“${proj.ko}” → ${proj.n}단계`,
+      `계약 ${M(proj.est, 2)} · 단계별 마일스톤 정산`,
+      spawn,
+      `작업 공간 /jobs/${proj.id.toLowerCase()} · 네트워크 시드 ${fmt(graph.size())} 노드`,
     ];
-    graph.setCat(pick(Object.keys(CAT)));
+    graph.setCat(proj.cat);
     for (let i = 0; i < lines.length; i++) {
       await addStep(lines[i], i + 1);
       el.bar.style.width = ((i + 1) / lines.length) * 100 + '%';
       graph.step(0, ((i + 1) / lines.length) * 0.4);
       await sleep(rand(260, 480));
     }
-    log('sched', `${proj.id} 시작 · ${proj.name} · ${proj.n} tasks`);
+    log('sched', `${proj.id} 시작 · ${proj.name} · ${proj.client} · ${proj.n}단계`);
     await sleep(600);
   }
 
   function showSummary(proj, root, dur, bonus) {
-    const nx = Qp[0];
+    const T = JOBS[proj.tpl], nx = Qp[0], tot = proj.rev + bonus;
+    const review = T.self
+      ? `홀짝 ${proj.x.hits || 0}/${proj.x.tries || 0} 적중 · 양방은 확정 수익만`
+      : `“${pick(T.thanks)[0]}” <span class="dim">— ${proj.client} ★ 5.0</span>`;
     el.summary.innerHTML = `
       <div class="sum-in">
         <svg class="check" viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27 l7 7 l15 -16"/></svg>
-        <div class="sum-id mono">${proj.id} · COMPLETE</div>
+        <div class="sum-id mono">${proj.id} · ${T.self ? 'SELF-RUN CLOSED' : 'DELIVERED'}</div>
         <div class="sum-name">${proj.name}</div>
         <div class="sum-ko">${proj.ko}</div>
         <div class="sum-grid">
-          <div><span>작업</span><b class="mono">${proj.n} / ${proj.n}</b></div>
+          <div><span>단계</span><b class="mono">${proj.n} / ${proj.n}</b></div>
           <div><span>소요 시간</span><b class="mono">${fmtDur(dur)}</b></div>
           <div><span>네트워크</span><b class="mono">${fmt(graph.size())} nodes</b></div>
-          <div class="g"><span>프로젝트 수익</span><b class="mono sum-rev">+${usd(proj.rev + bonus)}</b></div>
+          <div class="g"><span>${T.self ? '운용 손익' : '프로젝트 수익'}</span><b class="mono sum-rev">${tot >= 0 ? '+' : '−'}${M(Math.abs(tot))}</b></div>
         </div>
-        ${nx ? `<div class="sum-next">다음 프로젝트 → <b>${nx.id} · ${nx.name}</b></div>` : ''}
+        <div class="sum-rv">${review}</div>
+        ${nx ? `<div class="sum-next">다음 → 일감 탐색 · 대기 ${Qp.length}건</div>` : ''}
       </div>`;
     el.main.classList.add('hide');
     el.summary.classList.add('show');
@@ -1998,8 +2842,9 @@
   async function completeProject(proj) {
     currentEngine = null;
     renderUsage();
+    const T = JOBS[proj.tpl];
     const root = merkle(hashes.length ? hashes : ['0']), dur = Date.now() - proj.start;
-    const bonus = proj.rev * rand(0.08, 0.2) + rand(0.01, 0.05);
+    const bonus = T.self ? 0 : +(proj.est * rand(0.03, 0.1)).toFixed(2);
     log('done', `${proj.id} 완료 · ${proj.n}/${proj.n} · merkle ${root.slice(0, 16)}… · ${fmtDur(dur)}`, 'ok');
     S.projectsDone++;
     save();
@@ -2010,10 +2855,12 @@
     el.engine.innerHTML = '';
     el.timer.textContent = '';
     showSummary(proj, root, dur, bonus);
-    setTimeout(() => {
-      log('rev', `${proj.id} 완료 보너스 · +${usd(bonus)}`, 'gold');
-      settle(bonus, 'bonus', `${proj.id} · ${trunc(proj.name, 18)}`, $('.sum-rev', el.summary));
-    }, 1300);
+    if (bonus > 0) {
+      setTimeout(() => {
+        log('rev', `${proj.client} 팁 · +${M(bonus)} · ★ 5.0 리뷰`, 'gold');
+        settle(bonus, 'tip', `${proj.id} · ${proj.client} ★5.0`, $('.sum-rev', el.summary));
+      }, 1300);
+    }
     await graph.seal(proj, root, dur, proj.rev + bonus);
     renderStats();
     await sleep(400);
@@ -2021,12 +2868,116 @@
     await sleep(350);
   }
 
+  /* ---------- sourcing: the scout looks for the next job ---------- */
+  const SCOUT = { ko: '탐색', c: '#f0abfc' };
+  function gigCard(board, cc, title, budget, fit) {
+    return feedRow('fd-card', `<span class="mk">${board}</span><span class="cc mono">${cc}</span><span class="ti">${title}</span><span class="bd mono">${M(budget, 2)}</span><span class="fit mono">적합 ${fit}%</span><span class="vd eval">검토</span>`);
+  }
+  function setVerdict(card, ok) {
+    card.classList.add(ok ? 'yes' : 'no');
+    const v = $('.vd', card);
+    v.className = 'vd ' + (ok ? 'yes' : 'no');
+    v.textContent = ok ? '지원 ✓' : 'PASS';
+  }
+  async function sourceProject() {
+    const eng = pickEngine();
+    currentEngine = eng.id;
+    renderUsage();
+    await clearSolver();
+    el.taskIdx.textContent = 'SOURCING';
+    setCat(SCOUT);
+    el.taskType.innerHTML = `다음 일감 탐색 <span class="dim">· scout agent</span>`;
+    el.engine.innerHTML = `<span class="e-dot" style="--c:${eng.c1}"></span>${eng.name} <span class="dim">· scout</span>`;
+    taskStart = performance.now(); taskTiming = true;
+
+    const self = Math.random() < 0.2, tpl = self ? 'treasury' : pickTpl(), T = JOBS[tpl];
+    const boards = shuffle(BOARDS.slice()).slice(0, 3);
+    if (!self && !boards.includes(T.board)) boards[randInt(0, 2)] = T.board;
+    const seen = randInt(28, 96), kept = randInt(4, 9), rejects = shuffle(GIGS_NO.slice()).slice(0, randInt(2, 3));
+    const units = 5 + rejects.length;
+    let k = 0;
+    const bump = () => { k++; const f = Math.min(1, k / units); el.bar.style.width = f * 100 + '%'; graph.progress(f); };
+    graph.scan(boards);
+
+    el.problem.className = 'problem title';
+    await decodeFit(el.problem, '다음 일감 찾는 중<span class="ell"><i>.</i><i>.</i><i>.</i></span>', { duration: 600 });
+    await think(eng, pick(OPENERS));
+    bump();
+    await addStep(`${boards.join(' · ')} 순회 · 새 요청 ${seen}건`, 1);
+    graph.requests(seen);
+    log('scout', `${boards.join(' · ')} 순회 · 새 요청 ${seen}건`);
+    await sleep(rand(300, 600));
+    await addStep(`필터 · 예산 · 마감 ≥ 6h · 고객 평점 ≥ 4.5 → ${kept}건`, 2);
+    bump();
+    await sleep(rand(300, 500));
+    for (const [title, why] of rejects) {
+      const bi = graph.blip();
+      const card = gigCard(pick(BOARDS), 'KR', title, rand(2, 30), randInt(9, 46));
+      await sleep(rand(700, 1100));
+      setVerdict(card, false);
+      graph.verdict(bi, false);
+      await think(eng, why);
+      log('scout', `pass · ${trunc(title, 20)} · ${why}`, 'dim');
+      bump();
+      await sleep(rand(250, 450));
+    }
+
+    const proj = newProject(tpl);
+    if (self) {
+      await think(eng, pick(NOTHING));
+      await addStep(`자체 운용 등록 · ${proj.name} · 자금 ${M(proj.x.bank, 2)}`, 3);
+      el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">양방 차익 · 해시 홀짝 · 삼각 차익 · ${proj.n}단계</span>`;
+      el.seal.classList.add('found');
+      log('scout', `일감 보류 · 자체 운용 전환 · ${proj.id} · ${proj.name}`, 'ok');
+      bump();
+    } else {
+      const bi = graph.blip();
+      const card = gigCard(T.board, T.cc, T.orig(proj), proj.est, randInt(88, 97));
+      await sleep(rand(800, 1200));
+      setVerdict(card, true);
+      graph.verdict(bi, true);
+      bump();
+      await think(eng, `${T.city} 고객이에요. ‘${proj.ko}’ — ${pick(ACCEPTS)}`);
+      await meSay(eng, pick(PITCH(proj)));
+      const [o, tr] = pick(HELLO[T.lang]);
+      await themSay(proj.client, o, tr);
+      if (Math.random() < 0.3) {
+        const [no, ntr] = pick(NEGO[T.lang]);
+        await themSay(proj.client, no, ntr);
+        await think(eng, '음… 재의뢰할 것 같은 고객이니까 이번엔 맞춰 드릴게요.');
+        proj.est = +(proj.est * 0.95).toFixed(2);
+        await meSay(eng, `좋아요, 5% 조정해서 ${M(proj.est, 2)}에 할게요. 대신 리뷰 부탁드려요 🙂`);
+        const [d, dtr] = pick(DEAL[T.lang]);
+        await themSay(proj.client, d, dtr);
+      }
+      bump();
+      el.seal.innerHTML = `<span class="lbl">CONTRACT</span><span class="nn">${proj.id}</span><span class="hh">${proj.client} · ${T.cc} · ${proj.n}단계 · ${M(proj.est, 2)}</span><span class="rr dim">escrow ✓</span>`;
+      el.seal.classList.add('found');
+      log('scout', `계약 체결 · ${proj.id} · ${proj.name} · ${proj.client} (${T.cc}) · ${M(proj.est, 2)}`, 'ok');
+    }
+    await decodeFit(el.problem, self ? '자체 운용으로 전환' : '새 일감 확보', { duration: 500 });
+    await showAnswer({ answer: proj.name, ansCls: 'title', chip: self ? '✓ 운용 등록' : '✓ 계약 완료' });
+    Qp.push(proj);
+    renderQueue(true);
+    if (!self) {
+      const dep = +(proj.est * 0.1).toFixed(2);
+      el.settle.innerHTML = `<span class="lbl">ESCROW</span><span class="sv">+${M(dep, 2)}</span><span class="sd">선금 10% · ${proj.client} → treasury</span>`;
+      log('rev', `선금 입금 · ${proj.id} · +${M(dep, 2)}`, 'gold');
+      settle(dep, 'deposit', `${proj.id} 선금 · ${proj.client}`, $('.sv', el.settle));
+    }
+    bump();
+    taskTiming = false;
+    save();
+    await sleep(2000);
+  }
+
   function startNext() {
     const proj = Qp.shift();
-    Qp.push(newProject());
+    while (Qp.length < 6) Qp.push(newProject());
     proj.start = Date.now();
     proj.done = 0;
     proj.rev = 0;
+    if (proj.tpl === 'treasury') { proj.x.hits = 0; proj.x.tries = 0; }
     active = S.active = proj;
     hashes = [];
     renderQueue(true);
@@ -2043,18 +2994,19 @@
   }
 
   async function boot() {
-    // resume the saved queue, or open on a project that is already in flight
-    const okProj = (p) => p && typeof p.id === 'string' && p.n > 0 && p.done >= 0 && p.done <= p.n && PCAT[p.cat] && p.ko && p.rev >= 0;
+    // resume the saved queue, or open on a job that is already in flight
+    const okProj = (p) => p && typeof p.id === 'string' && JOBS[p.tpl] && Array.isArray(p.plan) && p.plan.length === p.n && p.n > 0
+      && p.done >= 0 && p.done <= p.n && p.ko && p.x && typeof p.rev === 'number' && typeof p.est === 'number';
     let proj;
-    if (Array.isArray(S.queue) && S.queue.length === 6 && S.queue.every(okProj) && okProj(S.active)) {
+    if (Array.isArray(S.queue) && S.queue.length >= 5 && S.queue.length <= 8 && S.queue.every(okProj) && okProj(S.active)) {
       Qp.push(...S.queue);
       proj = S.active;
     } else {
       for (let i = 0; i < 6; i++) Qp.push(newProject());
-      proj = newProject();
+      proj = newProject(pickTpl());
       proj.done = randInt(Math.floor(proj.n * 0.25), Math.floor(proj.n * 0.6));
       proj.start = Date.now() - proj.done * taskEma - randInt(5, 40) * 1000;
-      proj.rev = proj.done * PCAT[proj.cat].est * rand(0.7, 1.15);
+      proj.rev = ((proj.est * 0.9) / proj.n) * proj.done;
     }
     S.queue = Qp;
     active = S.active = proj;
@@ -2069,6 +3021,7 @@
     for (;;) {
       try {
         await runProject(active, active.done);
+        await sourceProject();
         await introProject(startNext());
       } catch (err) {
         console.error(err);
@@ -2089,14 +3042,9 @@
     el.date.textContent = DATE_FMT.format(now);
     const up = t - S.firstRun;
     el.uptime.textContent = `${Math.floor(up / 86400000)}일 ${fmtClock(up % 86400000)}`;
+    evolveEngines(t, engineEvent);
     for (const e of ENG) {
       const st = S.engines[e.id];
-      if (st.waitUntil && st.waitUntil <= t) {
-        st.waitUntil = 0;
-        st.usage = rand(32, 46);
-        log(e.id, `quota reset · 대기열 ${st.queue}건 처리 재개`, 'ok');
-        save();
-      }
       if (Math.random() < 0.06) st.queue = clamp(st.queue + (isWaiting(e.id) ? pick([0, 1]) : pick([-1, 1])), 1, 14);
     }
     if (Math.random() < 0.3) { const l = $('#uLat'); if (l) l.textContent = randInt(31, 58) + 'ms'; }
@@ -2127,6 +3075,7 @@
     if (taskTiming) el.timer.textContent = ((performance.now() - taskStart) / 1000).toFixed(1) + 's';
   }, 100);
 
+  const waitLogAt = {};
   async function ambient() {
     for (;;) {
       await sleep(rand(450, 1400));
@@ -2155,11 +3104,18 @@
       else if (r < 0.68) log('io', `checkpoint flush · ${rand(8, 96).toFixed(1)} MB · ${randInt(3, 41)}ms`);
       else if (r < 0.76) log('cache', `hit ratio ${rand(0.86, 0.99).toFixed(3)} · ${fmt(randInt(1200, 98000))} keys`);
       else if (r < 0.84) log('net', `rpc ok · p50 ${randInt(30, 90)}ms · p95 ${randInt(110, 290)}ms`);
-      else if (r < 0.91) { const q = pick(Qp); if (q) log('queue', `${q.id} 대기 · ${q.pri} · 예상 ${usd(q.est, 2)}`); }
+      else if (r < 0.91) { const q = pick(Qp); if (q) log('queue', `${q.id} 대기 · ${q.cc} · ${trunc(q.name, 24)} · 예상 ${M(q.est, 2)}`); }
       else if (r < 0.96) {
-        const w = ENG.filter((e) => isWaiting(e.id));
-        if (w.length) { const e = pick(w); log(e.id, `rate limited · reset ${fmtClock(S.engines[e.id].waitUntil - Date.now())} · 대기열 ${S.engines[e.id].queue}건`, 'warn'); }
-      } else log('gc', `heap ${rand(38, 92).toFixed(1)} MB · pause ${rand(0.4, 3.2).toFixed(1)}ms`);
+        const w = ENG.filter((e) => isWaiting(e.id) && Date.now() - (waitLogAt[e.id] || 0) > 25000);
+        if (w.length) { const e = pick(w), st = S.engines[e.id]; waitLogAt[e.id] = Date.now(); log(e.id, `5시간 한도 대기 · ${hm(st.waitUntil)} 해제 · ${fmtClock(st.waitUntil - Date.now())} 남음 · 대기열 ${st.queue}건`, 'warn'); }
+      } else if (r < 0.98) log('scout', pick([
+        `단골 ${pick(JOBS.pdf.clients)} 재의뢰 문의 · 다음 달 일정 조율`,
+        `입찰 ${randInt(2, 6)}건 진행 중 · 답장 대기`,
+        `리뷰 ★5.0 · “${pick(JOBS.pdf.thanks)[0]}” — ${pick(JOBS.pdf.clients)}`,
+        `PPT 요청 ${randInt(2, 9)}건 정중히 거절 · 대기열 우선`,
+        `게시판 알림 · 키워드 “PDF to Excel” 새 요청 ${randInt(1, 6)}건`,
+      ]));
+      else log('gc', `heap ${rand(38, 92).toFixed(1)} MB · pause ${rand(0.4, 3.2).toFixed(1)}ms`);
     }
   }
 
@@ -2231,8 +3187,14 @@
     else document.documentElement.requestFullscreen?.().catch(() => {});
   };
   btnFull.addEventListener('click', toggleFull);
-  document.addEventListener('dblclick', toggleFull);
-  document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') toggleFull(); });
+  const MONEY_SEL = '.rev, .s-total, .m, .lg-v, .qi-est, .ac-rev, #revHour';
+  document.addEventListener('click', (e) => { if (e.target.closest(MONEY_SEL)) toggleCur(); });
+  el.revBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCur(); } });
+  document.addEventListener('dblclick', (e) => { if (!e.target.closest(MONEY_SEL)) toggleFull(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'f' || e.key === 'F') toggleFull();
+    else if (e.key === 'c' || e.key === 'C') toggleCur();
+  });
   if (!document.documentElement.requestFullscreen) btnFull.hidden = true;
 
   let installEvt = null;
@@ -2273,7 +3235,11 @@
   }
   rollRev();
   paintRev();
+  paintFx();
   renderLedger(false);
+  refreshFx();
+  setInterval(() => { if (!document.hidden) refreshFx(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.fx && Date.now() - S.fx.at > 60000) refreshFx(); });
   tick();
   setInterval(tick, 1000);
   for (let i = 0; i < 8; i++) log(pick(['sched', 'io', 'cache', 'net', 'agent']), pick([

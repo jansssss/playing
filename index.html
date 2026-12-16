@@ -54,8 +54,8 @@
         <div class="stat s-task"><span class="k">해결한 작업</span><span class="v mono" id="statTasks">—</span></div>
         <div class="stat s-rate"><span class="k">해시 처리량</span><span class="v mono" id="statRate">—</span></div>
         <div class="stat s-total"><span class="k">누적 수익</span><span class="v mono" id="revTotal">—</span></div>
-        <div class="rev">
-          <span class="k">오늘 수익 <span class="rev-d mono" id="revDelta"></span></span>
+        <div class="rev" role="button" tabindex="0" title="클릭: 달러 ⇄ 원화">
+          <span class="k"><span class="rev-l">오늘 수익 <span class="fx-tag mono" id="fxTag">USD</span></span><span class="rev-d mono" id="revDelta"></span></span>
           <span class="v mono" id="revToday">—</span>
         </div>
         <div class="stat clock"><span class="k" id="date">—</span><span class="v mono" id="clock">—</span></div>
@@ -136,6 +136,7 @@
 
     <footer class="usage" id="usage"></footer>
   </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="app.js" defer></script>
 </body>
