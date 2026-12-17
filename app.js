@@ -22,12 +22,19 @@
     const i = Math.floor(v), f = Math.floor((v - i) * 10 ** d + 1e-7);
     return '$' + NF.format(i) + '.' + String(Math.min(f, 10 ** d - 1)).padStart(d, '0');
   };
-  // every amount is kept in USD; it is shown in USD or KRW (live USD/KRW rate) — click any amount to switch
+  // Preserve the existing simulation units, including saved balances and active contracts.
+  const BASE_DAY_KRW = 30000, UNITS_PER_DAY = 13500;
+  const KRW_PER_UNIT = BASE_DAY_KRW / UNITS_PER_DAY;
   const FXR = { cur: 'USD', rate: 1353.5 };
   const dAuto = (v) => (Math.abs(v) < 1 ? 4 : 2);
   const won = (w) => { const a = Math.abs(w); return (w < 0 ? '−' : '') + '₩' + (a >= 100 ? NF.format(Math.round(a)) : a >= 1 ? NF1.format(a) : NF2.format(a)); };
-  const money = (v, d = dAuto(v)) => (FXR.cur === 'KRW' ? won(v * FXR.rate) : (v < 0 ? '−' : '') + usd(Math.abs(v), d));
-  const M = (v, d) => `<span class="m" data-usd="${v}" data-d="${d ?? 'a'}">${money(v, d ?? dAuto(v))}</span>`;
+  const money = (v, d) => {
+    const krw = v * KRW_PER_UNIT, dollars = Math.abs(krw) / FXR.rate;
+    if (FXR.cur === 'KRW') return won(krw);
+    const precision = dollars < 0.01 ? (dollars > 0 && dollars < 0.0001 ? 6 : 4) : d ?? dAuto(dollars);
+    return (v < 0 ? '−' : '') + usd(dollars, precision);
+  };
+  const M = (v, d) => `<span class="m" data-units="${v}" data-d="${d ?? 'a'}">${money(v, d)}</span>`;
   const SUPS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
   const SUBS = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
   const sup = (s) => String(s).replace(/\d/g, (c) => SUPS[c]);
@@ -720,7 +727,32 @@
   };
 
   const MARKET = {
-    arb() {
+    spread(scale = 1) {
+      const [asset, mid] = pick([['BTC', 96000], ['ETH', 3200], ['SOL', 145]]);
+      const ask = +(mid * rand(0.91, 1.09)).toFixed(2);
+      const bid = +(ask * rand(1.003, 1.008)).toFixed(2);
+      const fee = 0.001, slip = rand(0.0002, 0.0008);
+      const size = rand(2000, 3200) * scale;
+      const gross = bid / ask - 1, costs = fee * (1 + bid / ask) + slip;
+      const net = gross - costs, gain = size * net;
+      const pct = v => (v * 100).toFixed(3) + '%';
+      return {
+        key: 'SPREAD', ko: '거래소 간 가격 차이', en: 'cross-venue · simulation', cls: 'title', ansCls: 'money',
+        expr: `${asset}/USDT <span class="op">·</span> (Bidᵦ − Askₐ) / Askₐ`,
+        steps: [
+          `동시 호가 비교 · A 매도호가 ${NF2.format(ask)} · B 매수호가 ${NF2.format(bid)}`,
+          `호가 차이 ${NF2.format(bid - ask)} USDT · 총 스프레드 ${pct(gross)}`,
+          `양쪽 잔고 확인 · 모의 주문 규모 ${M(size)}`,
+          `수수료 0.1% × 양쪽 체결액 · 슬리피지 ${pct(slip)}`,
+          `순수익률 = ${pct(gross)} − ${pct(costs)} = ${pct(net)}`,
+          `A 매수 · B 매도 수량 대조 → 순보유량 변화 0 ${asset}`,
+        ],
+        cand: () => `${asset} · Δ ${pct(gross + rand(-0.0003, 0.0003))}`, candLabel: '호가 비교',
+        answer: `+${M(gain)} <span class="approx">${pct(net)}</span>`, answerText: gain.toFixed(4),
+        src: 'arb', rev: gain, edgePct: net * 100, note: `${asset}/USDT · A ↔ B · ${pct(net)}`,
+      };
+    },
+    arb(scale = 1) {
       const B = rand(88000, 116000), E = B * rand(0.029, 0.041);
       const eps = rand(0.0026, 0.0041) * (Math.random() < 0.5 ? 1 : -1);
       const eb = (E / B) * (1 + eps);
@@ -728,7 +760,7 @@
       const path = best === fwd ? ['USDT', 'BTC', 'ETH', 'USDT'] : ['USDT', 'ETH', 'BTC', 'USDT'];
       const fee = 0.00075, slip = rand(0.00002, 0.00018);
       const net = best * Math.pow(1 - fee, 3) - 1 - slip;
-      const size = rand(30, 110), profit = size * net;
+      const size = rand(2000, 3200) * scale, profit = size * net;
       return {
         key: 'ARB', ko: '삼각 차익거래', en: 'cycle detection · 3 legs',
         cls: 'code', ansCls: 'money',
@@ -743,7 +775,7 @@
         ],
         answer: `+${M(profit, 4)} <span class="approx">${(net * 100).toFixed(3)}%</span>`, answerText: profit.toFixed(4),
         cand: () => `${pick(['BTC→ETH', 'ETH→BTC', 'SOL→USDT', 'ETH→SOL'])} ∏ ${rand(0.997, 1.004).toFixed(5)}`, candLabel: '경로 탐색',
-        src: 'arb', rev: profit,
+        src: 'arb', rev: profit, edgePct: net * 100,
         note: `${path.slice(0, 3).join('→')} · ${(net * 100).toFixed(3)}%`,
       };
     },
@@ -774,7 +806,7 @@
     },
 
     // 양방 (sure bet): books disagree enough that backing every outcome locks in a profit
-    surebet() {
+    surebet(scale = 1) {
       const three = Math.random() < 0.4;
       const [h, a] = shuffle(TEAMS.slice()).slice(0, 2);
       const sport = three ? '축구' : pick(['테니스', 'e스포츠', '농구']);
@@ -786,7 +818,7 @@
       let S = odds.reduce((x, o) => x + 1 / o, 0);
       while (S > 0.993) { for (let k = 0; k < odds.length; k++) odds[k] = Math.round(odds[k] * 100 + 1) / 100; S = odds.reduce((x, o) => x + 1 / o, 0); }
       const books = shuffle(['A', 'B', 'C', 'D', 'E']).slice(0, odds.length);
-      const T = rand(60, 220), stakes = odds.map((o) => T / o / S), payout = T / S, profit = payout - T, edge = (1 / S - 1) * 100;
+      const T = rand(600, 1060) * scale, stakes = odds.map((o) => T / o / S), payout = T / S, profit = payout - T, edge = (1 / S - 1) * 100;
       return {
         key: 'SUREBET', ko: '양방 베팅 차익', en: `${odds.length}-way sure bet`,
         cls: 'title', ansCls: 'money',
@@ -796,13 +828,14 @@
           `${sport} · ${h} vs ${a} · ${lab.join('/')} 시장`,
           odds.map((o, k) => `${lab[k]} @${o.toFixed(2)} (Book ${books[k]})`).join(' · '),
           `내재확률 ${odds.map((o) => `1/${o.toFixed(2)}`).join(' + ')} = ${S.toFixed(4)} &lt; 1`,
-          `배분 ${stakes.map((v, k) => `${books[k]} ${M(v, 2)}`).join(' · ')} · 총 ${M(T, 2)}`,
+          `배분식 xᵢ = T / (oᵢ × Σ) · 총 ${M(T)}`,
+          stakes.map((v, k) => `${books[k]} ${M(v)} × ${odds[k].toFixed(2)}`).join(' · '),
           `어느 결과든 지급 ${M(payout, 2)} · ${odds.length}/${odds.length} 레그 체결 · ${randInt(60, 240)}ms ✓`,
         ],
-        answer: `+${M(profit, 2)} <span class="approx">확정 ${edge.toFixed(2)}%</span>`, answerText: profit.toFixed(4),
+        answer: `+${M(profit, 2)} <span class="approx">모의 ${edge.toFixed(2)}%</span>`, answerText: profit.toFixed(4),
         cand: () => `${pick([h, a])} @${rand(1.5, 3.6).toFixed(2)} · ∑ ${rand(0.985, 1.04).toFixed(4)}`, candLabel: '오즈 스캔',
-        chip: '✓ 무위험 확정',
-        src: 'surebet', rev: profit,
+        chip: '✓ 모의 체결',
+        src: 'surebet', rev: profit, edgePct: edge,
         note: `${h} vs ${a} · ${edge.toFixed(2)}%`,
       };
     },
@@ -960,9 +993,9 @@
   for (const [cat, set] of [['math', GEN], ['crypto', CRYPTO], ['market', MARKET], ['agent', AGENT]]) {
     for (const k of Object.keys(set)) { KINDS[k] = { cat, make: set[k] }; BY_CAT[cat].push(k); }
   }
-  function makeKind(kind) {
+  function makeKind(kind, scale = 1) {
     const { cat, make } = KINDS[kind];
-    const t = make();
+    const t = cat === 'market' ? make(scale) : make();
     t.kind = kind;
     t.cat = cat;
     if (!t.src) t.src = cat === 'math' ? 'compute' : 'audit';
@@ -1299,16 +1332,16 @@
     // between client jobs the agents run their own money: sure bets, hash odd/even, triangular arbitrage
     treasury: {
       w: 0, cat: 'market', self: true,
-      names: ['Agentic Arbitrage Mesh', 'Sovereign Agent Treasury', 'Autonomous Yield Router'],
-      init(p) { p.x = { bank: Math.round(rand(800, 2400)), hits: 0, tries: 0 }; },
-      ko: () => '자체 운용 · 양방 차익 · 해시 홀짝 · 삼각 차익',
-      plan: () => ['risk', ...shuffle(['surebet', 'oddeven', 'surebet', 'oddeven', 'arb']), 'oddeven', 'pnl'],
+      names: ['Odds & Spread Desk', 'Cross-Market Router', 'Sports × Crypto', 'Delta Neutral Desk', 'Arbitrage Monitor'],
+      init(p) { p.x = { bank: Math.round(rand(165000, 205000)), hits: 0, tries: 0 }; },
+      ko: () => '스포츠 양방 · 거래소 간 차익 · 삼각 차익',
+      plan: () => ['risk', 'surebet', 'spread', ...shuffle(['surebet', 'arb', 'surebet', 'spread', 'oddeven', 'surebet', 'arb', 'spread']), 'surebet', 'pnl'],
       st: {
         risk: (p) => stage({
           key: 'RISK', tag: '운용', ko: '운용 점검', en: 'risk limits · allocation', cat: 'market',
           expr: `자체 자금 ${M(p.x.bank, 2)} <span class="op">·</span> 손실 한도 2%`,
-          feed: [{ t: 'think', text: '다음 일감 들어오기 전까지 자체 자금으로 운용할게요.' }, { t: 'think', text: '양방은 확정 수익만, 홀짝은 켈리 비중 안쪽으로 아주 조금만 걸어요.' }],
-          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 양방 차익 · 해시 홀짝 · 삼각 차익', '한도 · 단일 포지션 ≤ 3% · 레버리지 없음', `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
+          feed: [{ t: 'think', text: '경기별 배당과 거래소 양쪽 호가를 비교할게요.' }, { t: 'think', text: '체결 비용을 빼고도 차익이 남는지 먼저 확인합니다.' }],
+          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 해시 홀짝', '한도 · 단일 포지션 ≤ 3% · 레버리지 없음', `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
           answer: '운용 시작', answerText: `risk:${p.id}`, chip: '✓ 한도 설정', rev: 0,
         }),
         pnl: (p) => stage({
@@ -1338,7 +1371,6 @@
   const NO_CLIENTS = ['@마감요정', '@주말코더', '@알파헌터', '@한밤의개발자', '@리서치냥', '@도시농부', '@새벽물류', '@퀀트곰'];
   const OPENERS = ['좋아, 하나 끝. 다음 일감 찾아볼게요.', '기지개 한 번 켜고… 게시판 둘러볼게요.', '방금 건 깔끔했어요. 이번엔 뭘 해 볼까.', '물 한 잔 마신 셈 치고, 다음 일감 보러 갑니다.', '정산 확인했어요. 쉬는 건 사람 몫이고, 다음 거 찾을게요.'];
   const ACCEPTS = ['딱 우리 일이네요.', '단가도 괜찮고 마감도 여유 있어요.', '리뷰 좋은 고객이네요. 이걸로 할게요.', '이건 자신 있어요. 지원합니다.'];
-  const NOTHING = ['오늘은 괜찮은 일감이 없네요. 그동안 자체 자금으로 운용 돌릴게요.', '마음에 드는 일감이 없어요. 기다리는 동안 양방 · 홀짝 운용으로 갈게요.'];
   const PITCH = (p) => [`제가 맡을게요. ${p.n}단계로 나눠서 바로 시작할게요.`, `비슷한 작업 많이 해 봤어요. ${p.n}단계로 진행하고 중간 결과도 공유할게요.`, '지금 바로 착수할 수 있어요. 오늘 안에 첫 결과 보여 드릴게요.'];
   const HELLO = {
     pt: [['Oi! Pode começar hoje?', '안녕하세요! 오늘 시작 가능해요?'], ['Opa, resposta rápida! Fechado.', '오, 답장 빠르네요! 계약할게요.']],
@@ -1368,13 +1400,23 @@
    * persistent state
    * ===================================================================== */
   const LS_KEY = 'awm.state.v2', LS_OLD = 'awm.state.v1';
-  const AVG_PROJECT_MS = 150000;               // about 24 projects/hour, including sourcing
-  const REV_DAILY = 13500;                     // simulated baseline: ~9.38 USD/min in live runs
-  const REV_MS = REV_DAILY / 86400000;
-  const REV_STREAM = 0.003;                    // USD/s — background API subscription stream
+  const AVG_PROJECT_MS = 930000;
+  const WEEK = 7 * 86400000, REV_MS = UNITS_PER_DAY / 86400000;
+  const REV_STREAM = 0.003;
+  const tier = (t) => clamp(Math.floor((t - S.rev.growthStart) / WEEK), 0, 10);
+  const growth = (t = Date.now()) => 1 + tier(t) * 0.05;
+  function accrued(from, to) {
+    let sum = 0;
+    while (from < to) {
+      const end = tier(from) === 10 ? to : Math.min(to, S.rev.growthStart + (tier(from) + 1) * WEEK);
+      sum += (end - from) * REV_MS * growth(from);
+      from = end;
+    }
+    return sum;
+  }
   const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const sinceMidnight = (t = Date.now()) => { const d = new Date(t); return t - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
-  const fakeHist = () => Array.from({ length: 60 }, () => (REV_DAILY / 1440) * rand(0.35, 1.5) * (Math.random() < 0.12 ? rand(1.5, 2.6) : 1));
+  const fakeHist = (factor = 1) => Array.from({ length: 60 }, () => (factor * UNITS_PER_DAY / 1440) * rand(0.35, 1.5) * (Math.random() < 0.12 ? rand(1.5, 2.6) : 1));
   const rowId = () => 'L' + Date.now().toString(36) + randHex(4);
   const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   function fakeLedger(now, seq) {
@@ -1383,13 +1425,14 @@
     for (let i = 0; i < 10; i++) {
       const r = Math.random();
       let row;
-      if (r < 0.55) { const n = randInt(6, 10); row = { src: 'milestone', d: `PRJ-${pad(seq - randInt(1, 3), 4)} · ${randInt(1, n)}/${n} ${pick(tags)}`, v: rand(0.9, 2.4) }; }
-      else if (r < 0.7) { const p = makeKind('surebet'); row = { src: p.src, d: p.note, v: p.rev }; }
-      else if (r < 0.82) { const p = makeKind('oddeven'); row = { src: p.src, d: p.note, v: p.rev }; }
-      else if (r < 0.92) row = { src: 'deposit', d: `PRJ-${pad(seq - randInt(0, 3), 4)} 선금 · ${pick(JOBS.pdf.clients)}`, v: rand(1.2, 2.6) };
+      if (r < 0.08) { const n = randInt(11, 15); row = { src: 'milestone', d: `PRJ-${pad(seq - randInt(1, 3), 4)} · ${randInt(1, n)}/${n} ${pick(tags)}`, v: rand(6, 14) }; }
+      else if (r < 0.84) {
+        const p = makeKind(pick(['surebet', 'surebet', 'surebet', 'spread', 'spread', 'arb', 'oddeven']), 1.1);
+        row = { src: p.src, d: p.note, v: p.rev };
+      }
       else row = { src: 'stream', d: `${randInt(30, 60)}s 집계 · ${fmt(randInt(40, 400))} req`, v: REV_STREAM * rand(30, 60) };
       out.push({ id: rowId() + i, ...row, t });
-      t -= randInt(6, 14) * 1000;
+      t -= randInt(35, 75) * 1000;
     }
     return out;
   }
@@ -1460,9 +1503,9 @@
     const seq = keep ? old.seq : done + 1;
     return {
       v: 2, firstRun, savedAt: keep ? old.savedAt || now : now,
-      seq, projectsDone: done, tasksDone: keep ? old.tasksDone : done * 9 + randInt(0, 999),
+      seq, projectsDone: done, tasksDone: keep ? old.tasksDone : done * 12 + randInt(0, 99),
       engines: freshEngines(keep ? old.engines : null), queue: null, active: null,
-      cur: 'USD', fx: null,
+      cur: 'KRW', fx: null,
       rev: {
         total: (now - firstRun) * REV_MS * rand(0.8, 0.9),
         today: sinceMidnight(now) * REV_MS * rand(0.92, 1.06),
@@ -1478,6 +1521,7 @@
     try { localStorage.removeItem(LS_OLD); } catch { /* ignore */ }
   }
   if (!ENG.every((e) => S.engines[e.id] && S.engines[e.id].ws > 0)) S.engines = freshEngines(S.engines);
+  if (!Number.isFinite(S.rev.growthStart)) S.rev.growthStart = Date.now();
   if (S.cur !== 'KRW') S.cur = 'USD';
   if (!S.oe) { const n = randInt(800, 1600); S.oe = { n, h: Math.round(n * rand(0.53, 0.56)) }; }
   FXR.cur = S.cur;
@@ -1487,16 +1531,17 @@
     const now = Date.now(), gap = now - (S.savedAt || now);
     if (gap > 10 * 60000) {
       const k = Math.floor((gap / AVG_PROJECT_MS) * rand(0.9, 1.1));
-      const earned = gap * REV_MS * rand(0.9, 1.1);
+      const factor = rand(0.97, 1.03);
+      const earned = accrued(now - gap, now) * factor;
       S.projectsDone += k;
-      S.tasksDone += k * 9 + randInt(0, 60);
+      S.tasksDone += k * 12;
       S.seq += k;
       S.queue = null;
       S.active = null;
       S.rev.total += earned;
       if (S.rev.day === dayKey(now)) S.rev.today += earned;
-      else { S.rev.today = Math.min(earned, sinceMidnight(now) * REV_MS * rand(0.92, 1.05)); S.rev.day = dayKey(now); }
-      S.rev.hist = fakeHist();
+      else { S.rev.today = accrued(now - sinceMidnight(now), now) * factor; S.rev.day = dayKey(now); }
+      S.rev.hist = fakeHist(growth(now));
       S.rev.min = Math.floor(now / 60000);
       S.ledger.unshift({ id: rowId(), src: 'offline', d: `${fmtDur(gap)} · ${fmt(k)} projects`, v: earned, t: now });
       S.ledger = S.ledger.slice(0, 14);
@@ -1591,7 +1636,7 @@
     if (S.rev.min !== m) {
       const k = clamp(m - S.rev.min, 1, 60);
       // minutes the timers slept through (background tab) still earned
-      for (let i = 0; i < k; i++) S.rev.hist.push(i < k - 1 ? (REV_DAILY / 1440) * rand(0.5, 1.3) : 0);
+      for (let i = 0; i < k; i++) S.rev.hist.push(i < k - 1 ? (UNITS_PER_DAY / 1440) * growth() * rand(0.5, 1.3) : 0);
       S.rev.hist = S.rev.hist.slice(-60);
       S.rev.min = m;
     }
@@ -1611,7 +1656,8 @@
   function paintRev() {
     el.revToday.textContent = money(S.rev.today, 4);
     el.revTotal.textContent = money(S.rev.total, 2);
-    el.revHour.textContent = `최근 1시간 +${money(S.rev.hist.reduce((a, b) => a + b, 0), 2)}`;
+    const hourly = S.rev.hist.reduce((a, b) => a + b, 0);
+    el.revHour.textContent = `최근 1시간 ${hourly < 0 ? '' : '+'}${money(hourly, 2)}`;
   }
   function renderLedger(animate) {
     const build = () => {
@@ -1629,7 +1675,8 @@
   }
   let deltaT;
   function showDelta(v) {
-    el.revDelta.textContent = '+' + money(v);
+    el.revDelta.classList.toggle('loss', v < 0);
+    el.revDelta.textContent = (v < 0 ? '' : '+') + money(v);
     el.revDelta.classList.add('show');
     el.revBox.classList.remove('bump');
     void el.revBox.offsetWidth;
@@ -1656,16 +1703,17 @@
     return anim.finished.then(() => chip.remove(), () => chip.remove());
   }
   async function settle(v, src, d, from) {
-    await fly(v, from);
     credit(v);
     ledgerAdd(src, d, v);
     showDelta(v);
     paintRev();
+    await fly(v, from);
   }
   // a loss: no flying chip, just the honest ledger line
   function debit(v, src, d) {
     credit(-v);
     ledgerAdd(src, d, -v);
+    showDelta(-v);
     paintRev();
   }
 
@@ -1694,7 +1742,7 @@
     el.revBox.title = `클릭: ${krw ? '달러' : '원화'}로 보기 · USD/KRW ${NF2.format(FXR.rate)} · ${fxSrcText()}`;
   }
   function repaintMoney() {
-    document.querySelectorAll('.m[data-usd]').forEach((n) => { const d = n.dataset.d; n.textContent = money(+n.dataset.usd, d === 'a' ? undefined : +d); });
+    document.querySelectorAll('.m[data-units]').forEach((n) => { const d = n.dataset.d; n.textContent = money(+n.dataset.units, d === 'a' ? undefined : +d); });
     paintRev();
     renderLedger(false);
     updateActive();
@@ -1709,8 +1757,8 @@
     if (changed) {
       fxDir = r.rate > old ? 1 : -1;
       FXR.rate = r.rate;
+      repaintMoney();
       if (FXR.cur === 'KRW') {
-        repaintMoney();
         log('fx', `USD/KRW ${NF2.format(old)} → ${NF2.format(r.rate)} ${fxDir > 0 ? '▲' : '▼'} · ${r.src === 'naver' ? '네이버' : '대체 소스'} · 원화 금액 갱신`);
         el.fxTag.classList.remove('flash');
         void el.fxTag.offsetWidth;
@@ -1827,7 +1875,7 @@
    * ===================================================================== */
   const Qp = [];
   let active = null;
-  let taskEma = 20000;
+  let taskEma = 64000;
   let hashes = [];
 
   let lastTpl = '';
@@ -1837,7 +1885,41 @@
     for (const k of keys) { r -= JOBS[k].w; if (r <= 0) return (lastTpl = k); }
     return (lastTpl = keys[0]);
   }
-  function newProject(tpl = Math.random() < 0.18 ? 'treasury' : pickTpl()) {
+  const CHECKS = {
+    pdf: ['첫 달 거래 20행', '날짜 · 적요 · 입출금 · 잔액', '페이지를 넘긴 거래의 적요가 두 줄로 분리됨', '거래일이 없는 다음 줄을 앞 행에 병합', '기초 잔액 + 순입금 = 기말 잔액'],
+    scrape: ['판매처별 상품 10개', '상품 코드 · 옵션 · 통화 · 배송비', '묶음 상품을 낱개 가격으로 비교한 행 발견', '포장 수량으로 나눠 단가를 다시 계산', '동일 옵션의 단가와 원본 가격 대조'],
+    bugfix: ['익명화한 오류 기록 5건', '요청 순서 · 응답 코드 · 발생 시각', '재시도 시 같은 오류가 두 번 집계됨', '요청 ID별 첫 발생과 재시도를 분리', '수정 전후의 오류 건수와 정상 응답 비교'],
+    research: ['서로 다른 출처의 통계표 3개', '조사 연도 · 지역 · 통화 · 표본', '회계연도와 달력 연도가 혼재함', '기간을 맞추고 비교 불가 자료는 별도 표기', '요약표 수치를 출처별 원문과 대조'],
+    audit: ['익명화한 자산 목록 10건', '자산 ID · 버전 · 관리 부서', '교체한 장비가 기존 목록에도 남아 있음', '관리 번호로 중복을 제거하고 이력 보존', '자산별 점검표와 요약 보고서 건수 일치'],
+  };
+  function reviewPhase(p, key) {
+    const [sample, fields, issue, fix, test] = CHECKS[p.tpl] || [];
+    const phases = {
+      scope: ['범위 확인', p.ko, ['원본 보관 · 작업 사본 분리', fields, '필수 항목과 선택 항목 분류', '검수 기준과 인수 조건 기록'], '작업 범위 확정'],
+      pilot: ['표본 검토', sample, ['대표 표본과 경계 사례 선택', fields, '표본 결과를 원본과 나란히 비교', '누락 항목을 검수 목록에 등록'], '표본 검토 완료'],
+      exception: ['예외 분석', issue, ['자동 검수에서 불일치 감지', '영향받은 항목만 별도 분리', '원본과 중간 결과의 변경 이력 비교', fix], '수정 범위 확정'],
+      revise: ['수정 · 재처리', fix, ['수정 전 결과에 버전 태그 부여', '예외 항목에 변경 사항 적용', '영향받은 구간 재처리', test], '수정본 생성'],
+      signoff: ['독립 검수', p.ko, ['다른 에이전트에 검수 요청', test, '수정 대상 외 변경 사항 0건', '검수 기록과 납품 목록 대조'], '최종본 승인'],
+      liquidity: ['유동성 점검', '주문 가능 금액 대조', ['가용 잔액 조회', '시장별 호가 깊이 비교', '수수료와 체결 지연 반영', '포지션별 상한 확인'], '한도 확인'],
+      balance: ['체결 대조', '운용 원장 검토', ['미체결 주문 확인', '체결 내역과 수수료 분리', '잔액 변동 대조', '운용 기록 보관'], '원장 일치'],
+    };
+    const [ko, expr, steps, answer] = phases[key];
+    return stage({ key: key.toUpperCase(), ko, tag: ko, en: key, expr, steps, answer, rev: 0 });
+  }
+  function extendPlan(p) {
+    if (p.plan.includes('scope') || p.plan.includes('liquidity')) return;
+    if (p.tpl === 'treasury') {
+      p.plan.splice(1, 0, 'liquidity');
+      p.plan.splice(-1, 0, 'balance');
+    } else {
+      p.plan.splice(1, 0, 'scope');
+      p.plan.splice(3, 0, 'pilot');
+      p.plan.splice(-1, 0, 'exception', 'revise', 'signoff');
+    }
+    p.n = p.plan.length;
+  }
+  const MARKET_SHARE = 0.9;
+  function newProject(tpl = Math.random() < MARKET_SHARE ? 'treasury' : pickTpl()) {
     const T = JOBS[tpl];
     const p = { id: `PRJ-${pad(S.seq++, 4)}`, tpl, cat: T.cat, name: pick(T.names), pri: pick(['P1', 'P2', 'P2', 'P3']), done: 0, start: 0, rev: 0 };
     p.client = T.self ? '자체 운용' : pick(T.clients);
@@ -1845,11 +1927,13 @@
     p.city = T.city || '';
     T.init(p);
     p.auto = !!T.auto && Math.random() < T.auto;
-    p.est = T.self ? +rand(4, 9).toFixed(2) : +rand(...T.budget).toFixed(2);
-    p.upsell = p.auto ? +rand(...T.upsell).toFixed(2) : 0;
+    // Client assignments now include several review passes.
+    const rate = growth() * 7;
+    p.est = T.self ? rand(125, 166) * growth() : +(rand(...T.budget) * rate).toFixed(2);
+    p.upsell = p.auto ? +(rand(...T.upsell) * rate).toFixed(2) : 0;
     p.ko = T.ko(p);
     p.plan = T.plan(p);
-    p.n = p.plan.length;
+    extendPlan(p);
     return p;
   }
 
@@ -1886,8 +1970,10 @@
     $('.ac-fill', ac).style.width = (p.done / p.n) * 100 + '%';
     $('.ac-cnt', ac).textContent = `${p.done} / ${p.n}`;
     $('.ac-el', ac).textContent = fmtMMSS(Date.now() - p.start);
-    $('.ac-eta', ac).textContent = p.done >= p.n ? '—' : fmtMMSS((p.n - p.done) * taskEma);
+    const elapsed = taskTiming ? clamp(performance.now() - taskStart, 0, taskEma - 1000) : 0;
+    $('.ac-eta', ac).textContent = p.done >= p.n ? '—' : fmtMMSS((p.n - p.done) * taskEma - elapsed);
     $('.ac-r', ac).textContent = (p.rev < 0 ? '' : '+') + money(p.rev);
+    $('.ac-r', ac).classList.toggle('loss', p.rev < 0);
   }
   function markActiveComplete() {
     const ac = el.active.firstElementChild;
@@ -2050,12 +2136,57 @@
       g.globalAlpha = alpha;
       const hub = nodes[0], hx = X(hub), hy = Y(hub);
       const halo = g.createRadialGradient(hx, hy, 0, hx, hy, Math.max(W, H) * 0.55);
-      halo.addColorStop(0, 'rgba(129,140,248,0.075)');
+      halo.addColorStop(0, 'rgba(54,205,223,0.14)');
+      halo.addColorStop(0.48, 'rgba(78,100,230,0.07)');
       halo.addColorStop(1, 'rgba(129,140,248,0)');
       g.fillStyle = halo;
       g.fillRect(0, 0, W, H);
 
       const sw = mode === 'sweep' || mode === 'hold' ? ((now - modeT) / 1000) * (maxDepth + 3) : -1;
+
+      // Tilted orbits behind the mesh. Each travelling light follows its own ellipse.
+      const tau = Math.PI * 2, radius = Math.min(W, H) * 0.43;
+      g.save();
+      g.translate(hx, hy);
+      for (let j = 0; j < 3; j++) {
+        const rx = radius * (0.65 + j * 0.22), ry = rx * 0.52;
+        const phase = now / (3800 + j * 1700) + j * 2.2;
+        g.rotate(1.05);
+        g.lineWidth = 0.8;
+        g.strokeStyle = 'rgba(115,183,250,.13)';
+        g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, tau); g.stroke();
+        g.strokeStyle = 'rgba(120,222,255,.46)';
+        g.beginPath(); g.ellipse(0, 0, rx, ry, 0, phase - 0.24, phase); g.stroke();
+        const x = rx * Math.cos(phase), y = ry * Math.sin(phase);
+        g.drawImage(sprite.math, x - 9, y - 9, 18, 18);
+        g.fillStyle = '#defaff';
+        g.beginPath(); g.arc(x, y, 1.4, 0, tau); g.fill();
+      }
+      g.restore();
+
+      // The most recent verified stages connect directly to the hub.
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      let routes = 0;
+      for (let j = majors.length - 1; j >= 0 && routes < 5; j--) {
+        const idx = majors[j], nd = nodes[idx];
+        if (!infos[j] || idx >= shown) continue;
+        const dx = X(nd) - hx, dy = Y(nd) - hy, bend = j % 2 ? 0.23 : -0.23;
+        const cx = hx + dx / 2 - dy * bend, cy = hy + dy / 2 + dx * bend;
+        const tint = ['#48e6d2', '#70adff', '#b19aff'][j % 3];
+        g.globalAlpha = alpha * (0.54 - routes++ * 0.08);
+        g.strokeStyle = tint;
+        g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(hx, hy); g.quadraticCurveTo(cx, cy, hx + dx, hy + dy); g.stroke();
+        for (let k = 0; k < 9; k++) {
+          const f = (now / (2600 + j * 95) + j * 0.37 + k * 0.013) % 1;
+          const offset = 2 * f * (1 - f) * bend;
+          g.globalAlpha = alpha * (1 - k / 9) * Math.sin(f * Math.PI);
+          g.fillStyle = k ? tint : '#ffffff';
+          g.beginPath(); g.arc(hx + dx * f - dy * offset, hy + dy * f + dx * offset, 1.9 - k * 0.15, 0, tau); g.fill();
+        }
+      }
+      g.restore();
 
       // mesh cross-links (one dashed pass)
       g.setLineDash([2, 4]);
@@ -2076,7 +2207,7 @@
       for (let i = 1; i < shown; i++) {
         const nd = nodes[i], pa = nodes[nd.p], age = now - nd.born, gk = Math.min(1, age / 360);
         const [r, gg, b] = RGB[nd.cat] || RGB.math;
-        let a = 0.22 + (age < 1400 ? 0.5 * (1 - age / 1400) : 0) + (nd.major >= 0 ? 0.1 : 0);
+        let a = 0.34 + (age < 1400 ? 0.5 * (1 - age / 1400) : 0) + (nd.major >= 0 ? 0.1 : 0);
         if (sw >= 0 && nd.d <= sw) a = Math.max(a, 0.85 - Math.min(0.5, (sw - nd.d) * 0.07));
         const x1 = X(pa), y1 = Y(pa), x2 = X(nd), y2 = Y(nd);
         g.strokeStyle = `rgba(${r},${gg},${b},${a.toFixed(3)})`;
@@ -2094,6 +2225,11 @@
         const e = pk.t < 0.5 ? 2 * pk.t * pk.t : 1 - Math.pow(-2 * pk.t + 2, 2) / 2;
         const x = X(A) + (X(B) - X(A)) * e, y = Y(A) + (Y(B) - Y(A)) * e;
         const s = pk.pay ? 20 : 11;
+        const trail = Math.max(0, e - (pk.pay ? 0.52 : 0.26));
+        g.strokeStyle = pk.pay ? 'rgba(255,204,94,.9)' : 'rgba(163,229,255,.6)';
+        g.lineWidth = pk.pay ? 2.3 : 1.2;
+        g.beginPath(); g.moveTo(X(A) + (X(B) - X(A)) * trail, Y(A) + (Y(B) - Y(A)) * trail);
+        g.lineTo(x, y); g.stroke();
         g.drawImage(sprite[pk.col], x - s / 2, y - s / 2, s, s);
         g.fillStyle = pk.pay ? '#fff4c9' : 'rgba(255,255,255,.85)';
         g.beginPath();
@@ -2110,7 +2246,7 @@
         const x = X(nd), y = Y(nd), [r, gg, b] = RGB[nd.cat] || RGB.math;
         const lit = sw >= 0 && Math.abs(nd.d - sw) < 1.2;
         if (nd.major >= 0) {
-          const z = 30 * k;
+          const z = (36 + 5 * Math.sin(now / 580 + i)) * k;
           g.drawImage(sprite[nd.cat] || sprite.math, x - z / 2, y - z / 2, z, z);
           g.fillStyle = lit ? '#ffffff' : `rgb(${r},${gg},${b})`;
           g.beginPath(); g.arc(x, y, 3.3 * k, 0, Math.PI * 2); g.fill();
@@ -2118,6 +2254,7 @@
           g.lineWidth = 1;
           g.beginPath(); g.arc(x, y, 7 * k, 0, Math.PI * 2); g.stroke();
         } else {
+          if (lit || nd.kids.length > 1) g.drawImage(sprite[nd.cat] || sprite.math, x - 9, y - 9, 18, 18);
           g.fillStyle = lit ? 'rgba(255,255,255,.95)' : `rgba(${r},${gg},${b},.9)`;
           g.beginPath(); g.arc(x, y, (lit ? 2.4 : 1.8) * k, 0, Math.PI * 2); g.fill();
         }
@@ -2155,13 +2292,22 @@
         const box = [bx - 3, y - 8, tw + 6, 16];
         if (bx < 4 || hit(box)) continue;
         boxes.push(box);
+        g.fillStyle = 'rgba(7,14,25,.84)';
+        g.fillRect(...box);
         g.fillStyle = `rgba(214,222,235,${(0.72 - shownLabels * 0.12).toFixed(2)})`;
         g.fillText(txt, bx, y);
         shownLabels++;
       }
 
       // hub
-      g.drawImage(sprite.hub, hx - 26, hy - 26, 52, 52);
+      g.drawImage(sprite.agent, hx - 38, hy - 38, 76, 76);
+      g.strokeStyle = '#76f1e2';
+      g.lineWidth = 1.6;
+      for (let j = 0; j < 3; j++) {
+        const angle = now / 1500 + j * tau / 3;
+        g.beginPath(); g.arc(hx, hy, 16, angle, angle + 1.3); g.stroke();
+      }
+      g.lineWidth = 1;
       g.fillStyle = '#eef2f8';
       g.beginPath(); g.arc(hx, hy, 4.6, 0, Math.PI * 2); g.fill();
       g.setLineDash([3, 5]);
@@ -2179,7 +2325,7 @@
       }
       g.textAlign = 'center';
       g.fillStyle = 'rgba(214,222,235,.55)';
-      g.fillText(projId, hx, hy - 22);
+      g.fillText(projId, hx, hy - 26);
       g.globalAlpha = 1;
     }
 
@@ -2330,7 +2476,7 @@
         scanReq = 0;
         el.netOverlay.classList.remove('show');
         el.netRoot.innerHTML = `<span class="dim">boards</span> ${boards.join(' · ')}`;
-        el.netCount.textContent = '스카우트 · 게시판 순회 중';
+        el.netCount.textContent = '스카우트 · 후보 탐색 중';
         this.progress(0);
       },
       requests(n) { scanReq = n; el.netCount.textContent = `스카우트 · 새 요청 ${fmt(n)}건`; },
@@ -2683,8 +2829,9 @@
     if (key === 'plan') s = planStage(p, T);
     else if (key === 'deliver') s = deliverStage(p, T);
     else if (key === 'auto') s = autoStage(p, T);
+    else if (['scope', 'pilot', 'exception', 'revise', 'signoff', 'liquidity', 'balance'].includes(key)) s = reviewPhase(p, key);
     else if (T.st && T.st[key]) s = T.st[key](p);
-    else s = makeKind(key);
+    else s = makeKind(key, T.self ? 1.1 * growth() : 1);
     s.tag = s.tag || CAT[s.cat].ko;
     s.answerText = s.answerText || `${key}:${p.id}`;
     if (!T.self) {
@@ -2694,6 +2841,36 @@
       s.note = s.upsell ? `${p.id} · 자동화 추가 계약 · ${p.client}` : `${p.id} · ${i + 1}/${p.n} ${s.tag}`;
     }
     return s;
+  }
+
+  // Synthetic quote history. Its last sample is the calculated return on this position.
+  function edgeChart(prob) {
+    if (!Number.isFinite(prob.edgePct) || el.steps.clientHeight < 132) return null;
+    const row = feedRow('viz edge-chart', '<div class="vz-head mono"><span>모의 순수익률 · 손익분기선 0%</span><b></b></div><canvas></canvas>');
+    const cv = $('canvas', row), g = cv.getContext('2d'), label = $('b', row);
+    const edge = prob.edgePct, samples = [edge];
+    for (let j = 1; j < 160; j++) samples.unshift(samples[0] * 0.92 + edge * rand(-0.34, 0.39));
+    const bound = Math.max(...samples.map(Math.abs)) * 1.1;
+    let last = 0;
+    return f => {
+      const n = Math.min(159, 39 + Math.floor(f * 120));
+      if (n === last) return;
+      last = n;
+      const w = cv.clientWidth, h = cv.clientHeight;
+      cv.width = w * 2; cv.height = h * 2; g.scale(2, 2);
+      g.setLineDash([3, 4]); g.strokeStyle = '#485365';
+      g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke(); g.setLineDash([]);
+      const y = j => h * (1 - samples[j] / bound) / 2;
+      for (let j = n - 38; j <= n; j++) {
+        const x = (j - n + 38) * (w - 6) / 38 + 3;
+        g.strokeStyle = samples[j] >= 0 ? '#5eead4' : '#fa9199';
+        g.lineWidth = 1.6;
+        g.beginPath(); g.moveTo(x - (w - 6) / 38, y(j - 1)); g.lineTo(x, y(j)); g.stroke();
+      }
+      label.style.color = g.fillStyle = g.strokeStyle;
+      label.textContent = (samples[n] > 0 ? '+' : '') + samples[n].toFixed(3) + '%';
+      g.beginPath(); g.arc(w - 3, y(n), 2.6, 0, Math.PI * 2); g.fill();
+    };
   }
 
   async function runTask(proj, i) {
@@ -2718,15 +2895,26 @@
     await decodeFit(el.problem, prob.expr, { duration: 760 });
     if (prob.feed) await playFeed(prob.feed, eng, proj);
     const total = prob.steps.length + 3;
+    const workMs = prob.viz ? rand(68000, 92000) : rand(37000, 59000);
+    if (prob.viz) prob.viz.ms = workMs * 0.69;
+    const workStart = performance.now();
+    let plot = edgeChart(prob);
     let vizP = null;
     for (let s = 0; s < prob.steps.length; s++) {
       if (prob.viz && !vizP && s === (prob.vizAt ?? 1)) vizP = startViz(prob.viz);
       await addStep(prob.steps[s], s + 1);
-      el.bar.style.width = ((s + 1) / total) * 100 + '%';
-      graph.step(i, (s + 1) / (prob.steps.length + 1));
       if (Math.random() < 0.3) log(eng.id, `tokens in ${fmt(randInt(400, 3200))} · out ${fmt(randInt(120, 1400))} · ${randInt(180, 900)}ms`);
-      await sleep(rand(620, 1200));
+      const end = workStart + workMs * (s + 1) / prob.steps.length;
+      while (performance.now() < end) {
+        const progress = (performance.now() - workStart) / workMs;
+        if (!plot && Number.isFinite(prob.edgePct) && el.steps.clientHeight >= 132) plot = edgeChart(prob);
+        if (plot) plot(progress);
+        el.bar.style.width = (progress * (total - 2) / total) * 100 + '%';
+        graph.step(i, progress);
+        await sleep(180);
+      }
     }
+    if (plot) plot(1);
     if (prob.viz && !vizP) vizP = startViz(prob.viz);
     if (vizP) await vizP;
     if (prob.cand) await candidatePhase(prob, rand(1300, 2300));
@@ -2814,7 +3002,7 @@
   function showSummary(proj, root, dur, bonus) {
     const T = JOBS[proj.tpl], nx = Qp[0], tot = proj.rev + bonus;
     const review = T.self
-      ? `홀짝 ${proj.x.hits || 0}/${proj.x.tries || 0} 적중 · 양방은 확정 수익만`
+      ? `스포츠 · 코인 모의 정산 완료 · 홀짝 ${proj.x.hits || 0}/${proj.x.tries || 0} 적중`
       : `“${pick(T.thanks)[0]}” <span class="dim">— ${proj.client} ★ 5.0</span>`;
     el.summary.innerHTML = `
       <div class="sum-in">
@@ -2890,8 +3078,8 @@
     el.engine.innerHTML = `<span class="e-dot" style="--c:${eng.c1}"></span>${eng.name} <span class="dim">· scout</span>`;
     taskStart = performance.now(); taskTiming = true;
 
-    const self = Math.random() < 0.2, tpl = self ? 'treasury' : pickTpl(), T = JOBS[tpl];
-    const boards = shuffle(BOARDS.slice()).slice(0, 3);
+    const self = Math.random() < MARKET_SHARE, tpl = self ? 'treasury' : pickTpl(), T = JOBS[tpl];
+    const boards = self ? ['스포츠 배당', '거래소 호가', '삼각 경로'] : shuffle(BOARDS.slice()).slice(0, 3);
     if (!self && !boards.includes(T.board)) boards[randInt(0, 2)] = T.board;
     const seen = randInt(28, 96), kept = randInt(4, 9), rejects = shuffle(GIGS_NO.slice()).slice(0, randInt(2, 3));
     const units = 5 + rejects.length;
@@ -2900,36 +3088,46 @@
     graph.scan(boards);
 
     el.problem.className = 'problem title';
-    await decodeFit(el.problem, '다음 일감 찾는 중<span class="ell"><i>.</i><i>.</i><i>.</i></span>', { duration: 600 });
-    await think(eng, pick(OPENERS));
-    bump();
-    await addStep(`${boards.join(' · ')} 순회 · 새 요청 ${seen}건`, 1);
-    graph.requests(seen);
-    log('scout', `${boards.join(' · ')} 순회 · 새 요청 ${seen}건`);
-    await sleep(rand(300, 600));
-    await addStep(`필터 · 예산 · 마감 ≥ 6h · 고객 평점 ≥ 4.5 → ${kept}건`, 2);
-    bump();
-    await sleep(rand(300, 500));
-    for (const [title, why] of rejects) {
-      const bi = graph.blip();
-      const card = gigCard(pick(BOARDS), 'KR', title, rand(2, 30), randInt(9, 46));
-      await sleep(rand(700, 1100));
-      setVerdict(card, false);
-      graph.verdict(bi, false);
-      await think(eng, why);
-      log('scout', `pass · ${trunc(title, 20)} · ${why}`, 'dim');
+    if (self) {
+      el.taskType.textContent = '시장 탐색 · 모의 시세';
+      await decodeFit(el.problem, '차익 기회 탐색 중', { duration: 600 });
+      for (const [i, reason] of ['배당 역수 합 ≥ 1 · 제외', '수수료 차감 후 순차익 ≤ 0 · 제외', '양쪽 잔고와 체결 한도 확인 · 통과'].entries()) {
+        const id = graph.blip();
+        await addStep(reason, i + 1);
+        await sleep(2100);
+        graph.verdict(id, i === 2);
+        graph.progress((i + 1) / 4);
+      }
+    } else {
+      await decodeFit(el.problem, '다음 일감 찾는 중<span class="ell"><i>.</i><i>.</i><i>.</i></span>', { duration: 600 });
+      await think(eng, pick(OPENERS));
       bump();
-      await sleep(rand(250, 450));
+      await addStep(`${boards.join(' · ')} 순회 · 새 요청 ${seen}건`, 1);
+      graph.requests(seen);
+      log('scout', `${boards.join(' · ')} 순회 · 새 요청 ${seen}건`);
+      await sleep(rand(300, 600));
+      await addStep(`필터 · 예산 · 마감 ≥ 6h · 고객 평점 ≥ 4.5 → ${kept}건`, 2);
+      bump();
+      await sleep(rand(300, 500));
+      for (const [title, why] of rejects) {
+        const bi = graph.blip();
+        const card = gigCard(pick(BOARDS), 'KR', title, rand(2, 30), randInt(9, 46));
+        await sleep(rand(700, 1100));
+        setVerdict(card, false);
+        graph.verdict(bi, false);
+        await think(eng, why);
+        log('scout', `pass · ${trunc(title, 20)} · ${why}`, 'dim');
+        bump();
+        await sleep(rand(250, 450));
+      }
     }
-
     const proj = newProject(tpl);
     if (self) {
-      await think(eng, pick(NOTHING));
-      await addStep(`자체 운용 등록 · ${proj.name} · 자금 ${M(proj.x.bank, 2)}`, 3);
-      el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">양방 차익 · 해시 홀짝 · 삼각 차익 · ${proj.n}단계</span>`;
+      await addStep(`자체 운용 등록 · ${proj.name} · 자금 ${M(proj.x.bank, 2)}`, 4);
+      el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">스포츠 양방 · 코인 차익 · 해시 홀짝 · ${proj.n}단계</span>`;
       el.seal.classList.add('found');
-      log('scout', `일감 보류 · 자체 운용 전환 · ${proj.id} · ${proj.name}`, 'ok');
-      bump();
+      log('scout', `모의 시장 탐색 완료 · ${proj.id} · ${proj.name}`, 'ok');
+      k = units - 1;
     } else {
       const bi = graph.blip();
       const card = gigCard(T.board, T.cc, T.orig(proj), proj.est, randInt(88, 97));
@@ -2999,14 +3197,24 @@
       && p.done >= 0 && p.done <= p.n && p.ko && p.x && typeof p.rev === 'number' && typeof p.est === 'number';
     let proj;
     if (Array.isArray(S.queue) && S.queue.length >= 5 && S.queue.length <= 8 && S.queue.every(okProj) && okProj(S.active)) {
-      Qp.push(...S.queue);
+      for (const p of S.queue) {
+        const current = p.plan.includes('scope') || p.plan.includes('spread');
+        Qp.push(current ? p : newProject('treasury'));
+      }
       proj = S.active;
     } else {
       for (let i = 0; i < 6; i++) Qp.push(newProject());
-      proj = newProject(pickTpl());
+      proj = newProject('treasury');
       proj.done = randInt(Math.floor(proj.n * 0.25), Math.floor(proj.n * 0.6));
       proj.start = Date.now() - proj.done * taskEma - randInt(5, 40) * 1000;
-      proj.rev = ((proj.est * 0.9) / proj.n) * proj.done;
+      for (let i = 0; i < proj.done; i++) {
+        const result = buildStage(proj, i);
+        proj.rev += result.rev;
+        if (result.kind === 'oddeven') {
+          proj.x.tries++;
+          if (result.rev > 0) proj.x.hits++;
+        }
+      }
     }
     S.queue = Qp;
     active = S.active = proj;
@@ -3059,7 +3267,7 @@
   setInterval(() => {
     const t = performance.now(), dt = Math.min(5, (t - lastRevT) / 1000);
     lastRevT = t;
-    const v = REV_STREAM * dt * rand(0.5, 1.5);
+    const v = REV_STREAM * dt * growth() * rand(0.5, 1.5);
     credit(v);
     streamAcc += v;
     if (Date.now() > nextStreamRow) {
