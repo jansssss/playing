@@ -26,6 +26,14 @@
   const BASE_DAY_KRW = 30000, UNITS_PER_DAY = 13500;
   const KRW_PER_UNIT = BASE_DAY_KRW / UNITS_PER_DAY;
   const FXR = { cur: 'USD', rate: 1353.5 };
+  // Each exchange holds a $5,000 reserve. Coin arbitrage trades the full
+  // reserve. A Powerball pick costs ₩10,000 and needs ₩10,000 earned today.
+  const RESERVE_USD = 5000, PB_STAKE_KRW = 10000, PB_MIN_TODAY_KRW = 10000;
+  const usdUnits = (v) => v * FXR.rate / KRW_PER_UNIT;
+  // Client work is priced at ₩8,000 per budget point. After fees, AI API and
+  // tooling costs and the 5% negotiation discount it still nets ₩50,000.
+  const CLIENT_KRW_PER_POINT = 8000, CLIENT_MIN_NET_KRW = 50000;
+  const krwUnits = (w) => w / KRW_PER_UNIT;
   const dAuto = (v) => (Math.abs(v) < 1 ? 4 : 2);
   const won = (w) => { const a = Math.abs(w); return (w < 0 ? '−' : '') + '₩' + (a >= 100 ? NF.format(Math.round(a)) : a >= 1 ? NF1.format(a) : NF2.format(a)); };
   const money = (v, d) => {
@@ -775,12 +783,12 @@
   };
 
   const MARKET = {
-    spread(scale = 1) {
+    spread() {
       const [asset, mid] = pick([['BTC', 96000], ['ETH', 3200], ['SOL', 145]]);
       const ask = +(mid * rand(0.91, 1.09)).toFixed(2);
       const bid = +(ask * rand(1.003, 1.008)).toFixed(2);
       const fee = 0.001, slip = rand(0.0002, 0.0008);
-      const size = rand(2000, 3200) * scale;
+      const size = usdUnits(RESERVE_USD);
       const gross = bid / ask - 1, costs = fee * (1 + bid / ask) + slip;
       const net = gross - costs, gain = size * net;
       const pct = v => (v * 100).toFixed(3) + '%';
@@ -791,17 +799,18 @@
         steps: [
           `동시 호가 비교 · A 매도호가 ${NF2.format(ask)} · B 매수호가 ${NF2.format(bid)}`,
           `호가 차이 ${NF2.format(bid - ask)} USDT · 총 스프레드 ${pct(gross)}`,
-          `양쪽 잔고 확인 · 주문 규모 ${M(size)}`,
+          `준비금 A·B 각 ${M(size, 2)} · 주문 규모 ${M(size, 2)}`,
           `수수료 0.1% × 양쪽 체결액 · 슬리피지 ${pct(slip)}`,
           `순수익률 = ${pct(gross)} − ${pct(costs)} = ${pct(net)}`,
+          `순수익 = ${M(size, 2)} × ${pct(net)} = ${M(gain, 2)}`,
           `A 매수 · B 매도 수량 대조 → 순보유량 변화 0 ${asset}`,
         ],
         cand: () => `${asset} · Δ ${pct(gross + rand(-0.0003, 0.0003))}`, candLabel: '호가 비교',
-        answer: `+${M(gain)} <span class="approx">${pct(net)}</span>`, answerText: gain.toFixed(4),
+        answer: `+${M(gain, 2)} <span class="approx">${pct(net)}</span>`, answerText: gain.toFixed(4),
         src: 'arb', rev: gain, edgePct: net * 100, note: `${asset}/USDT · A ↔ B · ${pct(net)}`,
       };
     },
-    arb(scale = 1) {
+    arb() {
       const B = rand(88000, 116000), E = B * rand(0.029, 0.041);
       const eps = rand(0.0026, 0.0041) * (Math.random() < 0.5 ? 1 : -1);
       const eb = (E / B) * (1 + eps);
@@ -809,7 +818,7 @@
       const path = best === fwd ? ['USDT', 'BTC', 'ETH', 'USDT'] : ['USDT', 'ETH', 'BTC', 'USDT'];
       const fee = 0.00075, slip = rand(0.00002, 0.00018);
       const net = best * Math.pow(1 - fee, 3) - 1 - slip;
-      const size = rand(2000, 3200) * scale, profit = size * net;
+      const size = usdUnits(RESERVE_USD), profit = size * net;
       return {
         key: 'ARB', ko: '삼각 차익거래', en: 'cycle detection · 3 legs',
         trace: { path, B, E, eb, fee, slip },
@@ -820,13 +829,74 @@
           `BTC/USDT ${NF1.format(B)} · ETH/USDT ${NF2.format(E)} · ETH/BTC ${eb.toFixed(6)}`,
           `cycle ${path.join(' → ')} · ∏r = ${best.toFixed(6)}`,
           `fees 3 × 0.075% · slippage ${(slip * 100).toFixed(3)}%`,
-          `net edge ${(net * 100).toFixed(3)}% · size ${M(size, 2)}`,
+          `net edge ${(net * 100).toFixed(3)}% · 준비금 ${M(size, 2)} 전액`,
+          `순수익 = ${M(size, 2)} × ${(net * 100).toFixed(3)}% = ${M(profit, 2)}`,
           `3 legs filled · ${randInt(40, 160)}ms · position flat ✓`,
         ],
-        answer: `+${M(profit, 4)} <span class="approx">${(net * 100).toFixed(3)}%</span>`, answerText: profit.toFixed(4),
+        answer: `+${M(profit, 2)} <span class="approx">${(net * 100).toFixed(3)}%</span>`, answerText: profit.toFixed(4),
         cand: () => `${pick(['BTC→ETH', 'ETH→BTC', 'SOL→USDT', 'ETH→SOL'])} ∏ ${rand(0.997, 1.004).toFixed(5)}`, candLabel: '경로 탐색',
         src: 'arb', rev: profit, edgePct: net * 100,
         note: `${path.slice(0, 3).join('→')} · ${(net * 100).toFixed(3)}%`,
+      };
+    },
+    // Cash and carry: buy spot on A, short the same notional of futures on B,
+    // and keep the basis plus the funding paid to shorts. Both legs use $5,000.
+    basis() {
+      const [asset, mid] = pick([['BTC', 96000], ['ETH', 3200], ['SOL', 145]]);
+      const spot = +(mid * rand(0.93, 1.07)).toFixed(2);
+      const b = rand(0.0035, 0.008), fut = +(spot * (1 + b)).toFixed(2);
+      const funding = rand(0.0001, 0.0004), periods = randInt(1, 3);
+      const fees = 0.001 * 2 + 0.0004 * 2, slip = rand(0.0002, 0.0006);
+      const size = usdUnits(RESERVE_USD);
+      const gross = (fut - spot) / spot + funding * periods, net = gross - fees - slip, gain = size * net;
+      const pct = v => (v * 100).toFixed(3) + '%';
+      return {
+        key: 'BASIS', ko: '현물·선물 종합거래', en: 'cash & carry · funding', cls: 'title', ansCls: 'money',
+        trace: { asset, spot, b, funding, periods, fees, slip },
+        expr: `${asset} <span class="op">·</span> 현물 매수 + 선물 매도`,
+        steps: [
+          `A 현물 ${NF2.format(spot)} · B 선물 ${NF2.format(fut)} · 베이시스 ${pct((fut - spot) / spot)}`,
+          `펀딩비 ${pct(funding)} × ${periods}회 (8시간) → 숏 포지션 수취`,
+          `A 현물 ${M(size, 2)} 매수 · B 선물 ${M(size, 2)} 매도 · 1배 · 가격 노출 0`,
+          `수수료 현물 0.1% × 2 · 선물 0.04% × 2 · 슬리피지 ${pct(slip)}`,
+          `순수익률 = ${pct(gross)} − ${pct(fees + slip)} = ${pct(net)}`,
+          `순수익 = ${M(size, 2)} × ${pct(net)} = ${M(gain, 2)}`,
+          `베이시스 수렴 · 양쪽 청산 · 순보유량 0 ${asset}`,
+        ],
+        cand: () => `${pick(['BTC', 'ETH', 'SOL'])} 베이시스 ${pct(rand(0.001, 0.008))}`, candLabel: '베이시스 스캔',
+        answer: `+${M(gain, 2)} <span class="approx">${pct(net)}</span>`, answerText: gain.toFixed(4),
+        src: 'basis', rev: gain, edgePct: net * 100, note: `${asset} 현물↔선물 · ${pct(net)}`,
+      };
+    },
+    // Exchange-made products that drift from what they should be worth.
+    product() {
+      const [asset, mid] = pick([['BTC', 96000], ['ETH', 3200], ['SOL', 145]]);
+      const v = pick([
+        { name: '코인 마진 ↔ USDT 마진 무기한', a: 'USDT 마진 무기한', b: '코인 마진 무기한', fee: 0.0004 * 4, why: '두 계약의 가격 차이가 펀딩 주기 사이에 벌어짐' },
+        { name: '레버리지 토큰 기준가 괴리', a: `${asset} 3배 토큰 기준가`, b: `${asset} 3배 토큰 시장가`, fee: 0.001 * 2, why: '리밸런싱 직후 시장가가 기준가를 따라가지 못함' },
+        { name: '인덱스 선물 ↔ 구성 바스켓', a: '구성 코인 바스켓', b: '인덱스 무기한 선물', fee: 0.001 + 0.0004 * 2, why: '지수 비중 갱신이 늦어 계산값과 체결가가 어긋남' },
+      ]);
+      const fair = +(mid * rand(0.93, 1.07)).toFixed(2), gap = rand(0.003, 0.007);
+      const rich = +(fair * (1 + gap)).toFixed(2), slip = rand(0.0002, 0.0006);
+      const size = usdUnits(RESERVE_USD);
+      const net = gap - v.fee - slip, gain = size * net;
+      const pct = x => (x * 100).toFixed(3) + '%';
+      return {
+        key: 'PRODUCT', ko: '상품 간 괴리', en: v.name, cls: 'title', ansCls: 'money',
+        trace: { fair, gap, fee: v.fee, slip, a: v.a, b: v.b },
+        expr: `${v.b} <span class="op">vs</span> ${v.a}`,
+        steps: [
+          `${v.a} ${NF2.format(fair)} · ${v.b} ${NF2.format(rich)}`,
+          `괴리 ${pct(gap)} · ${v.why}`,
+          `싼 쪽 매수 · 비싼 쪽 매도 · 주문 규모 ${M(size, 2)}`,
+          `수수료 ${pct(v.fee)} · 슬리피지 ${pct(slip)}`,
+          `순수익률 = ${pct(gap)} − ${pct(v.fee + slip)} = ${pct(net)}`,
+          `순수익 = ${M(size, 2)} × ${pct(net)} = ${M(gain, 2)}`,
+          '괴리 해소 · 양쪽 청산 ✓',
+        ],
+        cand: () => `${pick(['무기한', '분기물', '3배 토큰', '인덱스'])} 괴리 ${pct(rand(0.001, 0.007))}`, candLabel: '상품 스캔',
+        answer: `+${M(gain, 2)} <span class="approx">${pct(net)}</span>`, answerText: gain.toFixed(4),
+        src: 'product', rev: gain, edgePct: net * 100, note: `${asset} ${v.name} · ${pct(net)}`,
       };
     },
 
@@ -1055,6 +1125,8 @@
     tip: { ko: '고객 팁', c: '#fde68a' },
     surebet: { ko: '양방 차익', c: '#fbbf24' },
     oddeven: { ko: '파워볼', c: '#fca5a5' },
+    basis: { ko: '현물·선물', c: '#7dd3fc' },
+    product: { ko: '상품 괴리', c: '#c4b5fd' },
   };
 
   /* ---------------------------------------------------------------------
@@ -1347,15 +1419,16 @@
     treasury: {
       w: 0, cat: 'market', self: true,
       names: ['Odds & Spread Desk', 'Cross-Market Router', 'Sports × Crypto', 'Delta Neutral Desk', 'Arbitrage Monitor'],
-      init(p) { p.x = { bank: Math.round(rand(165000, 205000)) }; },
-      ko: () => '스포츠 양방 · 거래소 간 차익 · 삼각 차익',
-      plan: () => ['risk', 'surebet', 'spread', ...shuffle(['surebet', 'arb', 'surebet', 'spread', 'oddeven', 'surebet', 'arb', 'spread']), 'surebet', 'pnl'],
+      init(p) { p.x = { bank: usdUnits(RESERVE_USD * 2) }; },
+      ko: () => '스포츠 양방 · 코인 차익 · 현물·선물 · 상품 괴리',
+      // Coin trades come up often: cross-venue, triangle, spot+futures and product gaps.
+      plan: () => ['risk', 'surebet', 'spread', ...shuffle(['surebet', 'arb', 'basis', 'spread', 'oddeven', 'product', 'surebet', 'basis', 'product']), 'surebet', 'pnl'],
       st: {
         risk: (p) => stage({
           key: 'RISK', tag: '운용', ko: '운용 점검', en: 'risk limits · allocation', cat: 'market',
           expr: `자체 자금 ${M(p.x.bank, 2)} <span class="op">·</span> 손실 한도 2%`,
           feed: [{ t: 'think', text: '경기별 배당과 거래소 양쪽 호가를 비교할게요.' }, { t: 'think', text: '체결 비용을 빼고도 차익이 남는지 먼저 확인합니다.' }],
-          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 파워볼 홀짝', '한도 · 단일 포지션 ≤ 3% · 레버리지 없음', `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
+          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 현물·선물 · 상품 괴리 · 파워볼 홀짝', `코인 준비금 · 거래소 A·B 각 $${NF.format(RESERVE_USD)} · 레버리지 없음`, `파워볼 · 오늘 수익 ₩${NF.format(PB_MIN_TODAY_KRW)} 이상일 때만 1회 ₩${NF.format(PB_STAKE_KRW)}`, `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
           answer: '운용 시작', answerText: `risk:${p.id}`, chip: '✓ 한도 설정', rev: 0,
         }),
         pnl: (p) => stage({
@@ -1434,16 +1507,12 @@
   const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const ledgerTime = t => dayKey(t) === dayKey() ? hm(t) : dayKey(t).slice(5) + ' ' + hm(t);
   function fakeLedger(now, seq) {
-    const out = [], tags = ['기획', '검토', '스캔', '변환', '엑셀', '수집', '작성', '납품'];
+    const out = [];
     let t = now - randInt(4, 15) * 1000;
     for (let i = 0; i < 10; i++) {
-      const r = Math.random();
-      let row;
-      if (r < 0.08) { const n = randInt(11, 15); row = { src: 'milestone', d: `PRJ-${pad(seq - randInt(1, 3), 4)} · ${randInt(1, n)}/${n} ${pick(tags)}`, v: rand(6, 14) }; }
-      else {
-        const p = makeKind(pick(['spread', 'spread', 'arb']), 1.1);
-        row = { src: p.src, d: p.note, v: p.rev };
-      }
+      // Client deliveries are rare, so the recent history is all market trades.
+      const p = makeKind(pick(['spread', 'arb', 'basis', 'basis', 'product', 'product']), 1.1);
+      const row = { src: p.src, d: p.note, v: p.rev };
       out.push({ id: rowId() + i, ...row, t });
       t -= randInt(35, 75) * 1000;
     }
@@ -1957,8 +2026,21 @@
     }
     p.n = p.plan.length;
   }
-  const MARKET_SHARE = 0.9;
-  function newProject(tpl = Math.random() < MARKET_SHARE ? 'treasury' : pickTpl()) {
+  // Client jobs are rare. Searching the boards takes most of the day, so take
+  // at most one a day: each sourcing round finds one with a small chance.
+  const CLIENT_CHANCE = 0.04;
+  const wantClient = () => S.clientDay !== dayKey() && Math.random() < CLIENT_CHANCE;
+  // Costs come off the delivery balance: platform 10%, payment and FX 2%,
+  // AI API tokens for every stage, and tooling such as OCR, proxies and servers.
+  const CLIENT_FEE = 0.12;
+  const clientCost = (p) => ({ api: krwUnits(p.n * rand(600, 1400)), work: krwUnits(rand(3000, 9000)) });
+  // The smallest contract that still nets ₩50,000, given the share kept after fees.
+  const clientFloor = (p, kept = 1 - CLIENT_FEE) => (krwUnits(CLIENT_MIN_NET_KRW) + p.cost.api + p.cost.work) / kept;
+  function clientCosts(p) {
+    const gross = p.est + (p.auto ? p.upsell : 0);
+    return [['플랫폼 수수료', gross * 0.1], ['결제·환전 수수료', gross * 0.02], ['AI API', p.cost.api], ['작업 도구', p.cost.work]];
+  }
+  function newProject(tpl = wantClient() ? pickTpl() : 'treasury') {
     const T = JOBS[tpl];
     const p = { id: `PRJ-${pad(S.seq++, 4)}`, tpl, cat: T.cat, name: pick(T.names), pri: pick(['P1', 'P2', 'P2', 'P3']), done: 0, start: 0, rev: 0 };
     p.client = T.self ? '자체 운용' : pick(T.clients);
@@ -1967,12 +2049,20 @@
     T.init(p);
     p.auto = !!T.auto && Math.random() < T.auto;
     // Client assignments now include several review passes.
-    const rate = growth() * 7;
-    p.est = T.self ? rand(125, 166) * growth() : +(rand(...T.budget) * rate).toFixed(2);
+    const rate = growth() * krwUnits(CLIENT_KRW_PER_POINT);
+    // Self runs on $5,000: 2 cross-venue trades near 0.30%, 1 triangle near 0.10%,
+    // 2 spot+futures near 0.30% and 2 product gaps near 0.20%, about $85.
+    p.est = T.self ? usdUnits(rand(72, 98)) : +(rand(...T.budget) * rate).toFixed(2);
     p.upsell = p.auto ? +(rand(...T.upsell) * rate).toFixed(2) : 0;
     p.ko = T.ko(p);
     p.plan = T.plan(p);
     extendPlan(p);
+    if (!T.self) {
+      p.cost = clientCost(p);
+      // Leave room for the 5% negotiation discount.
+      p.est = +Math.max(p.est, clientFloor(p) / 0.95).toFixed(2);
+      S.clientDay = dayKey();
+    }
     return p;
   }
 
@@ -2877,11 +2967,22 @@
     s.tag = s.tag || CAT[s.cat].ko;
     s.answerText = s.answerText || `${key}:${p.id}`;
     if (!T.self) {
-      // Old saves can already have paid milestones. Only release the remainder.
+      // Old saves can already have paid milestones. Only release the remainder,
+      // less platform and payment fees, AI API and tooling costs.
       const due = p.est * 0.9 + (p.auto ? p.upsell : 0);
-      s.rev = s.upsell ? p.upsell : key === 'deliver' ? Math.max(0, due - p.rev) : 0;
+      s.rev = s.upsell ? p.upsell : 0;
       s.src = s.upsell ? 'upsell' : 'milestone';
       s.note = s.upsell ? `${p.id} · 자동화 추가 계약 · ${p.client}` : `${p.id} · ${i + 1}/${p.n} ${s.tag}`;
+      if (key === 'deliver') {
+        p.cost ||= clientCost(p);
+        const balance = Math.max(0, due - p.rev), costs = clientCosts(p);
+        const spent = costs.reduce((a, c) => a + c[1], 0);
+        s.rev = Math.max(0, balance - spent);
+        s.note = `${p.id} · 납품 잔금 · 비용 차감 후`;
+        s.steps = [...s.steps,
+          `비용 · 수수료 ${M(costs[0][1] + costs[1][1], 2)} (플랫폼 10% · 결제·환전 2%) · AI API ${M(p.cost.api, 2)} · 작업 도구 ${M(p.cost.work, 2)}`,
+          `잔금 ${M(balance, 2)} − 비용 ${M(spent, 2)} = 순 입금 ${M(s.rev, 2)}`];
+      }
     }
     return s;
   }
@@ -2986,17 +3087,36 @@
     await sleep(1900);
   }
 
-  const pb = Powerball, pbDialog = $('#pbDialog'), pbStake = 10 / KRW_PER_UNIT;
+  const pb = Powerball, pbDialog = $('#pbDialog'), pbStake = PB_STAKE_KRW / KRW_PER_UNIT;
   const pbTime = r => `${r.date} · ${r.daily}회 · ${r.time}`;
   const pbLabel = r => pb.validBall(r.ball) ? `${r.ball} ${pb.parity(r.ball)} · ${r.hit ? '적중' : '미적중'}` : '결과 대기';
+  const pbMinText = `오늘 수익 ₩${NF.format(PB_MIN_TODAY_KRW)} 미만`;
+  // Bet only from today's earnings: skip the pick until ₩10,000 has come in.
+  const pbAllowed = () => { rollRev(); return S.rev.today * KRW_PER_UNIT >= PB_MIN_TODAY_KRW; };
   let pbRecent = [], checkingPB = false, nextPBCheck = 0;
   function pbSummary(proj) {
-    const r = S.pb.find(r => pb.key(r) === proj.x.pbPicks?.[proj.plan.indexOf('oddeven')]);
+    const ref = proj.x.pbPicks?.[proj.plan.indexOf('oddeven')];
+    if (ref === 'skip') return '파워볼 베팅 보류 · ' + pbMinText;
+    const r = S.pb.find(r => pb.key(r) === ref);
     return r ? `N파워볼 ${r.daily}회 · ${pb.parity(r.side)} 예측 · ${pbLabel(r)}` : '파워볼 예측 없음';
   }
   function powerballStage(proj, i) {
     const ref = proj.x.pbPicks ||= {};
     let entry = S.pb.find(r => pb.key(r) === ref[i]);
+    if (!entry && (ref[i] === 'skip' || !pbAllowed())) {
+      // Keep the decision across reloads so a later credit cannot flip it.
+      ref[i] = 'skip';
+      save();
+      return { ...makeKind('oddeven'), tag: 'N파워볼', trace: null, skip: true,
+        expr: `홀짝 베팅 보류 <span class="op">·</span> ${pbMinText}`,
+        steps: [
+          `오늘 수익 ${M(S.rev.today)} · 기준 ₩${NF.format(PB_MIN_TODAY_KRW)}`,
+          `오늘 수익이 ₩${NF.format(PB_MIN_TODAY_KRW)} 이상일 때만 1회 ₩${NF.format(PB_STAKE_KRW)}를 베팅합니다`,
+          '이번 회차는 예측을 저장하지 않습니다',
+        ],
+        answer: '베팅 보류', answerText: 'skip', chip: '보류', ansCls: 'title',
+      };
+    }
     if (!entry) {
       entry = pb.predict(S.pb, proj.id, Date.now(), pbStake, pbRecent);
       ref[i] = pb.key(entry);
@@ -3038,11 +3158,11 @@
       }
       $('#pbParity').textContent = pb.parity(latest.ball);
     }
-    const next = pb.next(now), reserved = pending.some(r => r.draw === next.draw);
-    $('#pbPredict').disabled = reserved;
-    $('#pbPredict').textContent = `${next.time} · ${reserved ? '예측 저장됨' : '다음 회차 예측 저장'}`;
+    const next = pb.next(now), reserved = pending.some(r => r.draw === next.draw), allowed = pbAllowed();
+    $('#pbPredict').disabled = reserved || !allowed;
+    $('#pbPredict').textContent = reserved ? `${next.time} · 예측 저장됨` : allowed ? `${next.time} · 다음 회차 예측 저장` : `베팅 보류 · ${pbMinText}`;
     const last = pending.at(-1);
-    $('#pbNext').textContent = last ? `${pbTime(last)} · ${pb.parity(last.side)} 예측` : '운용 중 홀짝 단계에서 다음 추첨 예측을 자동 저장합니다.';
+    $('#pbNext').textContent = last ? `${pbTime(last)} · ${pb.parity(last.side)} 예측` : `운용 중 홀짝 단계에서 오늘 수익이 ₩${NF.format(PB_MIN_TODAY_KRW)} 이상이면 다음 추첨 예측을 자동 저장합니다.`;
     $('#pbRefresh').disabled = checkingPB;
     $('#pbRefresh').textContent = checkingPB ? '확인 중…' : '지금 조회';
     const history = $('#pbHistory');
@@ -3098,6 +3218,11 @@
   }
   $('#pbOpen').onclick = openPB;
   $('#pbPredict').onclick = () => {
+    if (!pbAllowed()) {
+      paintPB();
+      $('#pbStatus').textContent = `${pbMinText}이라 베팅하지 않았습니다.`;
+      return;
+    }
     pb.predict(S.pb, active?.tpl === 'treasury' ? active.id : null, Date.now(), pbStake, pbRecent);
     save(); paintPB();
     $('#pbStatus').textContent = '예측을 저장했습니다. 네임드 결과가 확인되면 자동 정산됩니다.';
@@ -3144,14 +3269,14 @@
       const quote = eb * (1 + drift * 0.003);
       const common = 1 + drift * 0.0012;
       const buy = (forward ? B : E) * common, sell = (forward ? E : B) * common;
-      const first = 1000 / buy, second = forward ? first / quote : first * quote;
+      const first = RESERVE_USD / buy, second = forward ? first / quote : first * quote;
       const gross = second * sell, retained = (1 - fee) ** 3;
-      const net = gross * retained / 1000 - 1 - slip;
+      const net = gross * retained / RESERVE_USD - 1 - slip;
       return { value: net * 100, rows: [
-        [path[0] + ' → ' + path[1], '1000 ÷ ' + buy.toFixed(2), first.toFixed(7)],
+        [path[0] + ' → ' + path[1], RESERVE_USD + ' ÷ ' + buy.toFixed(2), first.toFixed(7)],
         [path[1] + ' → ' + path[2], first.toFixed(7) + (forward ? ' ÷ ' : ' × ') + quote.toFixed(7), second.toFixed(7)],
         [path[2] + ' → ' + path[3], second.toFixed(7) + ' × ' + sell.toFixed(2), gross.toFixed(4)],
-        ['비용 차감', '수수료 3회 + 슬리피지', pct(gross / 1000 * (1 - retained) + slip)],
+        ['비용 차감', '수수료 3회 + 슬리피지', pct(gross / RESERVE_USD * (1 - retained) + slip)],
       ] };
     }
     if (prob.kind === 'spread') {
@@ -3162,6 +3287,26 @@
         ['B · BID', '매도 호가', b.toFixed(3)],
         ['가격 차이', b.toFixed(2) + ' − ' + ask.toFixed(2), (b - ask).toFixed(3)],
         ['순수익률', pct(r - 1) + ' − ' + pct(cost), pct(r - 1 - cost)],
+      ] };
+    }
+    if (prob.kind === 'basis') {
+      const { spot, b, funding, periods, fees, slip } = t;
+      const live = b * (1 + drift * 0.25), gross = live + funding * periods;
+      return { value: (gross - fees - slip) * 100, rows: [
+        ['A · 현물', '매수', spot.toFixed(2)],
+        ['B · 선물', '매도', (spot * (1 + live)).toFixed(2)],
+        ['베이시스+펀딩', pct(live) + ' + ' + pct(funding * periods), pct(gross)],
+        ['순수익률', pct(gross) + ' − ' + pct(fees + slip), pct(gross - fees - slip)],
+      ] };
+    }
+    if (prob.kind === 'product') {
+      const { fair, gap, fee, slip } = t;
+      const live = gap * (1 + drift * 0.25), rich = fair * (1 + live);
+      return { value: (live - fee - slip) * 100, rows: [
+        ['기준가', t.a, fair.toFixed(2)],
+        ['체결가', t.b, rich.toFixed(2)],
+        ['괴리', rich.toFixed(2) + ' − ' + fair.toFixed(2), pct(live)],
+        ['순수익률', pct(live) + ' − ' + pct(fee + slip), pct(live - fee - slip)],
       ] };
     }
     if (prob.kind === 'surebet') {
@@ -3268,7 +3413,8 @@
     await decodeFit(el.problem, prob.expr, { duration: 760 });
     if (prob.feed) await playFeed(prob.feed, eng, proj);
     const total = prob.steps.length + 3;
-    const workMs = prob.viz ? rand(68000, 92000) : rand(37000, 59000);
+    // Client work takes far longer than a market check: about 4x per stage.
+    const workMs = (prob.viz ? rand(68000, 92000) : rand(37000, 59000)) * (JOBS[proj.tpl].self ? 1 : 4);
     if (prob.viz) prob.viz.ms = workMs * 0.69;
     const workStart = performance.now();
     const plot = startTrace(prob);
@@ -3294,7 +3440,7 @@
     graph.step(i, 1);
     el.bar.style.width = ((total - 2) / total) * 100 + '%';
     await showAnswer(prob);
-    log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `step ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · ${prob.kind === 'oddeven' ? '예측 저장' : 'verified'}`, 'ok');
+    log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `step ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · ${prob.kind === 'oddeven' ? (prob.skip ? '베팅 보류' : '예측 저장') : 'verified'}`, 'ok');
     if (prob.post) await playFeed(prob.post, eng, proj);
     await sleep(250);
     const res = await sealPhase(proj, i, prob);
@@ -3314,7 +3460,8 @@
     }
     if (prob.kind === 'oddeven') {
       el.settle.innerHTML = '<span class="lbl">POWERBALL</span><span class="sd"></span>';
-      $('.sd', el.settle).textContent = prob.answer + ' · 상단 파워볼에서 확인';
+      $('.sd', el.settle).textContent = prob.skip ? `베팅 보류 · ${pbMinText}` : prob.answer + ' · 상단 파워볼에서 확인';
+      if (prob.skip) log('market', `${proj.id} · 파워볼 홀짝 보류 · ${pbMinText}`, 'warn');
     }
     if (prob.rev > 0) {
       graph.payout(i);
@@ -3362,7 +3509,7 @@
     ] : [
       `고객 ${proj.client} · ${proj.cc} ${proj.city} · ${T.board}`,
       `“${proj.ko}” → ${proj.n}단계`,
-      `계약 ${M(proj.est, 2)} · 검수 및 납품 후 잔금 정산`,
+      `계약 ${M(proj.est, 2)} · 예상 비용 ${M(clientCosts(proj).reduce((a, c) => a + c[1], 0), 2)} · 납품 후 잔금 정산`,
       spawn,
       `작업 공간 /jobs/${proj.id.toLowerCase()} · 네트워크 시드 ${fmt(graph.size())} 노드`,
     ];
@@ -3378,7 +3525,7 @@
   }
 
   function showSummary(proj, root, dur, bonus) {
-    const T = JOBS[proj.tpl], nx = Qp[0], tot = proj.rev + bonus;
+    const T = JOBS[proj.tpl], nx = Qp[0], tot = proj.rev + bonus + (T.self ? 0 : proj.est * 0.1);
     const review = T.self
       ? `${sportsSummary(proj)} · ${pbSummary(proj)}`
       : `“${pick(T.thanks)[0]}” <span class="dim">— ${proj.client} ★ 5.0</span>`;
@@ -3392,7 +3539,7 @@
           <div><span>단계</span><b class="mono">${proj.n} / ${proj.n}</b></div>
           <div><span>소요 시간</span><b class="mono">${fmtDur(dur)}</b></div>
           <div><span>네트워크</span><b class="mono">${fmt(graph.size())} nodes</b></div>
-          <div class="g"><span>${T.self ? '실현 손익' : '프로젝트 수익'}</span><b class="mono sum-rev">${tot >= 0 ? '+' : '−'}${M(Math.abs(tot))}</b></div>
+          <div class="g"><span>${T.self ? '실현 손익' : '순수익 · 비용 차감'}</span><b class="mono sum-rev">${tot >= 0 ? '+' : '−'}${M(Math.abs(tot))}</b></div>
         </div>
         <div class="sum-rv">${review}</div>
         ${nx ? `<div class="sum-next">다음 → 일감 탐색 · 대기 ${Qp.length}건</div>` : ''}
@@ -3457,10 +3604,11 @@
     el.engine.innerHTML = `<span class="e-dot" style="--c:${eng.c1}"></span>${eng.name} <span class="dim">· scout</span>`;
     taskStart = performance.now(); taskTiming = true;
 
-    const self = Math.random() < MARKET_SHARE, tpl = self ? 'treasury' : pickTpl(), T = JOBS[tpl];
-    const boards = self ? ['스포츠 배당', '거래소 호가', '삼각 경로'] : shuffle(BOARDS.slice()).slice(0, 3);
+    const self = !wantClient(), tpl = self ? 'treasury' : pickTpl(), T = JOBS[tpl];
+    const boards = self ? ['스포츠 배당', '거래소 호가', '선물·상품 괴리'] : shuffle(BOARDS.slice()).slice(0, 3);
     if (!self && !boards.includes(T.board)) boards[randInt(0, 2)] = T.board;
-    const seen = randInt(28, 96), kept = randInt(4, 9), rejects = shuffle(GIGS_NO.slice()).slice(0, randInt(2, 3));
+    // A fitting client job turns up only after a long search through many requests.
+    const seen = randInt(380, 1400), kept = randInt(2, 5), rejects = shuffle(GIGS_NO.slice()).slice(0, randInt(5, 7));
     const units = 5 + rejects.length;
     let k = 0;
     const bump = () => { k++; const f = Math.min(1, k / units); el.bar.style.width = f * 100 + '%'; graph.progress(f); };
@@ -3470,40 +3618,45 @@
     if (self) {
       el.taskType.textContent = '시장 탐색 · 시세 비교';
       await decodeFit(el.problem, '차익 기회 탐색 중', { duration: 600 });
-      for (const [i, reason] of ['배당 역수 합 ≥ 1 · 제외', '수수료 차감 후 순차익 ≤ 0 · 제외', '양쪽 잔고와 체결 한도 확인 · 통과'].entries()) {
+      const clientLine = S.clientDay === dayKey()
+        ? '고객 의뢰 · 오늘 1건 수주 완료 · 추가 수주 없음'
+        : `고객 의뢰 게시판 · 새 요청 ${randInt(12, 60)}건 검토 · 조건 충족 0건 · 계속 탐색`;
+      const reasons = [clientLine, '배당 역수 합 ≥ 1 · 제외', '수수료 차감 후 순차익 ≤ 0 · 제외', '양쪽 잔고와 체결 한도 확인 · 통과'];
+      for (const [i, reason] of reasons.entries()) {
         const id = graph.blip();
         await addStep(reason, i + 1);
         await sleep(2100);
-        graph.verdict(id, i === 2);
-        graph.progress((i + 1) / 4);
+        graph.verdict(id, i === reasons.length - 1);
+        graph.progress((i + 1) / (reasons.length + 1));
       }
     } else {
       await decodeFit(el.problem, '다음 일감 찾는 중<span class="ell"><i>.</i><i>.</i><i>.</i></span>', { duration: 600 });
       await think(eng, pick(OPENERS));
       bump();
-      await addStep(`${boards.join(' · ')} 순회 · 새 요청 ${seen}건`, 1);
+      const hours = Math.max(1, Math.floor(sinceMidnight() / 3600000));
+      await addStep(`${boards.join(' · ')} 순회 · 오늘 ${hours}시간 탐색 · 새 요청 ${fmt(seen)}건`, 1);
       graph.requests(seen);
-      log('scout', `${boards.join(' · ')} 순회 · 새 요청 ${seen}건`);
-      await sleep(rand(300, 600));
-      await addStep(`필터 · 예산 · 마감 ≥ 6h · 고객 평점 ≥ 4.5 → ${kept}건`, 2);
+      log('scout', `${boards.join(' · ')} 순회 · 오늘 새 요청 ${fmt(seen)}건`);
+      await sleep(rand(4000, 6000));
+      await addStep(`필터 · 예산 · 마감 ≥ 6h · 고객 평점 ≥ 4.5 · 순수익 ≥ ₩${NF.format(CLIENT_MIN_NET_KRW)} → ${kept}건`, 2);
       bump();
-      await sleep(rand(300, 500));
+      await sleep(rand(3000, 5000));
       for (const [title, why] of rejects) {
         const bi = graph.blip();
-        const card = gigCard(pick(BOARDS), 'KR', title, rand(2, 30), randInt(9, 46));
-        await sleep(rand(700, 1100));
+        const card = gigCard(pick(BOARDS), 'KR', title, rand(2, 30) * krwUnits(CLIENT_KRW_PER_POINT), randInt(9, 46));
+        await sleep(rand(6000, 10000));
         setVerdict(card, false);
         graph.verdict(bi, false);
         await think(eng, why);
         log('scout', `pass · ${trunc(title, 20)} · ${why}`, 'dim');
         bump();
-        await sleep(rand(250, 450));
+        await sleep(rand(3000, 5000));
       }
     }
     const proj = newProject(tpl);
     if (self) {
       await addStep(`자체 운용 등록 · ${proj.name} · 자금 ${M(proj.x.bank, 2)}`, 4);
-      el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">스포츠 양방 · 코인 차익 · 파워볼 홀짝 · ${proj.n}단계</span>`;
+      el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">스포츠 양방 · 코인 차익 · 현물·선물 · 상품 괴리 · ${proj.n}단계</span>`;
       el.seal.classList.add('found');
       log('scout', `시장 탐색 완료 · ${proj.id} · ${proj.name}`, 'ok');
       k = units - 1;
@@ -3522,7 +3675,7 @@
         const [no, ntr] = pick(NEGO[T.lang]);
         await themSay(proj.client, no, ntr);
         await think(eng, '음… 재의뢰할 것 같은 고객이니까 이번엔 맞춰 드릴게요.');
-        proj.est = +(proj.est * 0.95).toFixed(2);
+        proj.est = Math.max(+(proj.est * 0.95).toFixed(2), clientFloor(proj));
         await meSay(eng, `좋아요, 5% 조정해서 ${M(proj.est, 2)}에 할게요. 대신 리뷰 부탁드려요 🙂`);
         const [d, dtr] = pick(DEAL[T.lang]);
         await themSay(proj.client, d, dtr);
@@ -3575,6 +3728,21 @@
       && p.done >= 0 && p.done <= p.n && p.ko && p.x && typeof p.rev === 'number' && typeof p.est === 'number';
     let proj, fresh = false;
     if (Array.isArray(S.queue) && S.queue.length >= 5 && S.queue.length <= 8 && S.queue.every(okProj) && okProj(S.active)) {
+      // Saves from before the $5,000 reserves carry small funds and estimates.
+      for (const p of [S.active, ...S.queue].filter(p => JOBS[p.tpl].self)) {
+        if (!(p.x.bank >= usdUnits(RESERVE_USD))) p.x.bank = usdUnits(RESERVE_USD * 2);
+        if (!p.done && p.est < usdUnits(20)) p.est = usdUnits(rand(72, 98));
+      }
+      // Old client prices used 7 units per budget point and had no costs. Their
+      // deposits were paid at the old price, so only 90% less 12% fees remains.
+      for (const p of [S.active, ...S.queue].filter(p => !JOBS[p.tpl].self)) {
+        p.cost ||= clientCost(p);
+        if (p.est < krwUnits(CLIENT_MIN_NET_KRW)) {
+          const k = krwUnits(CLIENT_KRW_PER_POINT) / 7;
+          p.est = +Math.max(p.est * k, clientFloor(p, 0.9 - CLIENT_FEE)).toFixed(2);
+          p.upsell = +(p.upsell * k).toFixed(2);
+        }
+      }
       for (const p of S.queue) {
         const current = p.plan.includes('scope') || p.plan.includes('spread');
         Qp.push(current ? p : newProject('treasury'));

@@ -1,5 +1,5 @@
 /* offline-capable service worker: app shell precache, network-first for the app, cached fonts */
-const VERSION = 'awm-v10';
+const VERSION = 'awm-v11';
 const SHELL = [
   './',
   './index.html',
