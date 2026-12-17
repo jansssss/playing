@@ -1614,6 +1614,11 @@
     delete S.oe;
     S.ledger = S.ledger.filter(row => row.src !== 'oddeven');
   }
+  // Picks saved before the ₩10,000 stake still carry ₩10. Raise the ones that
+  // have not settled yet; settled picks keep the amount they paid out.
+  if (Array.isArray(S.pb)) {
+    for (const r of S.pb) if (r.ball == null && r.stake < PB_STAKE_KRW / KRW_PER_UNIT) r.stake = PB_STAKE_KRW / KRW_PER_UNIT;
+  }
   FXR.cur = S.cur;
   if (S.fx && S.fx.rate > 500 && S.fx.rate < 5000) FXR.rate = S.fx.rate;
   {
