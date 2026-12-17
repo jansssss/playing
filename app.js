@@ -791,7 +791,7 @@
         steps: [
           `동시 호가 비교 · A 매도호가 ${NF2.format(ask)} · B 매수호가 ${NF2.format(bid)}`,
           `호가 차이 ${NF2.format(bid - ask)} USDT · 총 스프레드 ${pct(gross)}`,
-          `양쪽 잔고 확인 · 모의 주문 규모 ${M(size)}`,
+          `양쪽 잔고 확인 · 주문 규모 ${M(size)}`,
           `수수료 0.1% × 양쪽 체결액 · 슬리피지 ${pct(slip)}`,
           `순수익률 = ${pct(gross)} − ${pct(costs)} = ${pct(net)}`,
           `A 매수 · B 매도 수량 대조 → 순보유량 변화 0 ${asset}`,
@@ -881,9 +881,9 @@
           stakes.map((v, k) => `${books[k]} ${M(v)} × ${odds[k].toFixed(2)}`).join(' · '),
           `어느 결과든 지급 ${M(payout, 2)} · ${odds.length}/${odds.length} 레그 체결 · ${randInt(60, 240)}ms ✓`,
         ],
-        answer: `+${M(profit, 2)} <span class="approx">모의 ${edge.toFixed(2)}%</span>`, answerText: profit.toFixed(4),
+        answer: `+${M(profit, 2)} <span class="approx">수익률 ${edge.toFixed(2)}%</span>`, answerText: profit.toFixed(4),
         cand: () => `${pick([h, a])} @${rand(1.5, 3.6).toFixed(2)} · ∑ ${rand(0.985, 1.04).toFixed(4)}`, candLabel: '오즈 스캔',
-        chip: '✓ 모의 체결',
+        chip: '✓ 체결 완료',
         src: 'surebet', rev: profit, edgePct: edge,
         note: `${h} vs ${a} · ${edge.toFixed(2)}%`,
       };
@@ -2892,7 +2892,7 @@
         `네임드 N파워볼 5분 · ${pbTime(entry)} (KST)`,
         '일반볼 5개 제외 · 여섯 번째 공 0~9만 판정',
         seq.length ? `확인된 ${seq.length}회 · 홀 ${odd} / 짝 ${seq.length - odd}` : '확인된 이력 없음 · 첫 예측은 무작위',
-        `${side} 예측 저장 · 모의 금액 ${M(entry.stake)}`,
+        `${side} 예측 저장 · 참여 금액 ${M(entry.stake)}`,
         '회차와 파워볼 번호가 확인되면 자동 정산합니다',
       ],
       get answer() { return `${side} 예측 · ${pbLabel(entry)}`; },
@@ -2967,7 +2967,7 @@
     S.ledger = S.ledger.slice(0, 14);
     save();
     renderLedger(false); paintRev(); updateActive(); showDelta(net);
-    const msg = `${changes.length}건 대조 · 적중 ${changes.filter(c => c.hit).length}건 · 모의 손익 ${money(net)}`;
+    const msg = `${changes.length}건 대조 · 적중 ${changes.filter(c => c.hit).length}건 · 순손익 ${money(net)}`;
     if (!pbDialog.open) toast(msg);
     return msg;
   }
@@ -3067,7 +3067,7 @@
     const sports = prob.kind === 'surebet', parity = prob.kind === 'oddeven';
     const panel = document.createElement('div');
     panel.className = 'calc-trace mono';
-    panel.innerHTML = `<div class="calc-head"><i></i><span>모의 계산</span><b></b></div>
+    panel.innerHTML = `<div class="calc-head"><i></i><span>계산 과정</span><b></b></div>
       <div class="calc-rows"></div>
       <div class="calc-plot"><div><span>${parity ? '홀 사후확률' : '순수익률'}</span><strong></strong></div><canvas></canvas></div>
       ${sports ? '<div class="calc-scan"><em>동시 탐색</em><span></span></div>' : ''}`;
@@ -3254,7 +3254,7 @@
   function showSummary(proj, root, dur, bonus) {
     const T = JOBS[proj.tpl], nx = Qp[0], tot = proj.rev + bonus;
     const review = T.self
-      ? `스포츠 · 코인 모의 정산 완료 · ${pbSummary(proj)}`
+      ? `스포츠 · 코인 정산 완료 · ${pbSummary(proj)}`
       : `“${pick(T.thanks)[0]}” <span class="dim">— ${proj.client} ★ 5.0</span>`;
     el.summary.innerHTML = `
       <div class="sum-in">
@@ -3341,7 +3341,7 @@
 
     el.problem.className = 'problem title';
     if (self) {
-      el.taskType.textContent = '시장 탐색 · 모의 시세';
+      el.taskType.textContent = '시장 탐색 · 시세 비교';
       await decodeFit(el.problem, '차익 기회 탐색 중', { duration: 600 });
       for (const [i, reason] of ['배당 역수 합 ≥ 1 · 제외', '수수료 차감 후 순차익 ≤ 0 · 제외', '양쪽 잔고와 체결 한도 확인 · 통과'].entries()) {
         const id = graph.blip();
@@ -3378,7 +3378,7 @@
       await addStep(`자체 운용 등록 · ${proj.name} · 자금 ${M(proj.x.bank, 2)}`, 4);
       el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">스포츠 양방 · 코인 차익 · 파워볼 홀짝 · ${proj.n}단계</span>`;
       el.seal.classList.add('found');
-      log('scout', `모의 시장 탐색 완료 · ${proj.id} · ${proj.name}`, 'ok');
+      log('scout', `시장 탐색 완료 · ${proj.id} · ${proj.name}`, 'ok');
       k = units - 1;
     } else {
       const bi = graph.blip();
