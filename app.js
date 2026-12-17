@@ -527,8 +527,56 @@
     },
   };
 
-  const erfc = (x) => { const t = 1 / (1 + 0.3275911 * x); return t * Math.exp(-x * x) * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))); };
-  const TEAMS = ['Northbridge', 'Redhaven', 'Ironvale', 'Lumen United', 'Kestrel FC', 'Valemont', 'Port Celeste', 'Orion Five', 'Silverpine', 'Blue Lantern', 'Ashgrove', 'Westmarch'];
+  // Real club names from multiple seasons. Fixtures and prices are generated locally.
+  const LEAGUES = [
+    ['축구', '프리미어리그', '아스널|애스턴 빌라|본머스|브렌트퍼드|브라이턴|첼시|크리스털 팰리스|에버턴|풀럼|입스위치 타운|레스터 시티|리버풀|맨체스터 시티|맨체스터 유나이티드|뉴캐슬 유나이티드|노팅엄 포리스트|사우샘프턴|토트넘 홋스퍼|웨스트햄|울버햄프턴'],
+    ['축구', '라리가', '레알 마드리드|바르셀로나|아틀레티코 마드리드|아틀레틱 빌바오|비야레알|레알 베티스|셀타 비고|라요 바예카노|오사수나|마요르카|레알 소시에다드|발렌시아|헤타페|에스파뇰|알라베스|지로나|세비야|레가네스|라스팔마스|바야돌리드'],
+    ['축구', '분데스리가', '바이에른 뮌헨|레버쿠젠|프랑크푸르트|도르트문트|프라이부르크|마인츠 05|RB 라이프치히|베르더 브레멘|슈투트가르트|묀헨글라트바흐|볼프스부르크|아우크스부르크|우니온 베를린|장크트파울리|호펜하임|하이덴하임|홀슈타인 킬|보훔'],
+    ['축구', '세리에 A', '나폴리|인테르|아탈란타|유벤투스|AS 로마|피오렌티나|라치오|AC 밀란|볼로냐|코모|토리노|우디네세|제노아|엘라스 베로나|칼리아리|파르마|레체|엠폴리|베네치아|몬차'],
+    ['축구', '리그 1', '파리 생제르맹|마르세유|AS 모나코|니스|릴|리옹|스트라스부르|랑스|브레스트|툴루즈|오세르|스타드 렌|낭트|앙제|르아브르|스타드 랭스|생테티엔|몽펠리에'],
+    ['축구', '에레디비시', '아약스|PSV 에인트호번|페예노르트|AZ 알크마르|위트레흐트|트벤터|헤이렌베인|흐로닝언|스파르타 로테르담|NEC 네이메헌|헤라클레스|PEC 즈볼러|NAC 브레다|포르튀나 시타르트|고 어헤드 이글스|빌럼 II|발베이크|알메러 시티'],
+    ['축구', '포르투갈 1부', '벤피카|스포르팅 CP|FC 포르투|브라가|비토리아 기마랑이스|산타클라라|보아비스타|히우 아브|카사 피아|에스토릴|파말리캉|모레이렌스|아로카|나시오날|질 비센트|파렌스|AVS|에스트렐라 아마도라'],
+    ['축구', 'K리그1', '울산 HD|전북 현대|포항 스틸러스|FC 서울|김천 상무|강원 FC|광주 FC|대전 하나시티즌|대구 FC|수원 FC|제주 SK|FC 안양'],
+    ['축구', 'J1리그', '가시마 앤틀러스|가와사키 프론탈레|비셀 고베|요코하마 F. 마리노스|우라와 레즈|FC 도쿄|도쿄 베르디|감바 오사카|세레소 오사카|나고야 그램퍼스|산프레체 히로시마|마치다 젤비아|아비스파 후쿠오카|교토 상가|가시와 레이솔|쇼난 벨마레|알비렉스 니가타|시미즈 에스펄스|요코하마 FC|파지아노 오카야마'],
+    ['축구', '브라질 세리 A', '플라멩구|팔메이라스|플루미넨시|코린치안스|상파울루 FC|산투스|그레미우|인테르나시오나우|크루제이루|아틀레치쿠 미네이루|보타포구|바스쿠 다 가마|바이아|포르탈레자|세아라|RB 브라간치누|비토리아|스포르트 헤시피|미라소우|주벤투지'],
+    ['축구', 'MLS', '애틀랜타 유나이티드|샬럿 FC|시카고 파이어|신시내티|콜럼버스 크루|DC 유나이티드|인터 마이애미|CF 몽레알|내슈빌 SC|뉴잉글랜드 레볼루션|뉴욕 시티|뉴욕 레드불스|올랜도 시티|필라델피아 유니언|토론토 FC|오스틴 FC|콜로라도 래피즈|FC 댈러스|휴스턴 다이너모|LA 갤럭시|LAFC|미네소타 유나이티드|포틀랜드 팀버스|레알 솔트레이크|샌디에이고 FC|산호세 어스퀘이크스|시애틀 사운더스|스포팅 캔자스시티|세인트루이스 시티|밴쿠버 화이트캡스'],
+    ['농구', 'NBA', '보스턴 셀틱스|브루클린 네츠|뉴욕 닉스|필라델피아 76ers|토론토 랩터스|시카고 불스|클리블랜드 캐벌리어스|디트로이트 피스톤스|인디애나 페이서스|밀워키 벅스|애틀랜타 호크스|샬럿 호네츠|마이애미 히트|올랜도 매직|워싱턴 위저즈|덴버 너기츠|미네소타 팀버울브스|오클라호마시티 선더|포틀랜드 트레일블레이저스|유타 재즈|골든스테이트 워리어스|LA 클리퍼스|LA 레이커스|피닉스 선스|새크라멘토 킹스|댈러스 매버릭스|휴스턴 로키츠|멤피스 그리즐리스|뉴올리언스 펠리컨스|샌안토니오 스퍼스'],
+    ['농구', 'WNBA', '애틀랜타 드림|시카고 스카이|코네티컷 선|인디애나 피버|뉴욕 리버티|워싱턴 미스틱스|댈러스 윙스|라스베이거스 에이시스|LA 스팍스|미네소타 링크스|피닉스 머큐리|시애틀 스톰|골든스테이트 발키리스'],
+    ['농구', 'KBL', '서울 SK|서울 삼성|부산 KCC|원주 DB|창원 LG|울산 현대모비스|안양 정관장|수원 KT|고양 소노|대구 한국가스공사'],
+    ['농구', 'WKBL', '아산 우리은행|부산 BNK|청주 KB스타즈|용인 삼성생명|인천 신한은행|부천 하나은행'],
+    ['농구', '유로리그', '올림피아코스|파나티나이코스|페네르바체|아나돌루 에페스|바스코니아|레알 마드리드 발론세스토|FC 바르셀로나 바스케트|AS 모나코 바스켓|파리 바스켓볼|ASVEL|바이에른 뮌헨 바스켓볼|알바 베를린|올림피아 밀라노|비르투스 볼로냐|잘기리스 카우나스|마카비 텔아비브|파르티잔|츠르베나 즈베즈다'],
+    ['야구', 'KBO', 'LG 트윈스|두산 베어스|한화 이글스|KIA 타이거즈|삼성 라이온즈|롯데 자이언츠|NC 다이노스|키움 히어로즈|SSG 랜더스|KT 위즈'],
+    ['야구', 'NPB', '요미우리 자이언츠|한신 타이거스|요코하마 DeNA|히로시마 도요 카프|주니치 드래건스|야쿠르트 스왈로스|소프트뱅크 호크스|닛폰햄 파이터스|지바 롯데 마린스|라쿠텐 이글스|오릭스 버펄로스|세이부 라이온즈'],
+    ['야구', 'MLB', '뉴욕 양키스|보스턴 레드삭스|탬파베이 레이스|토론토 블루제이스|볼티모어 오리올스|클리블랜드 가디언스|디트로이트 타이거스|캔자스시티 로열스|미네소타 트윈스|시카고 화이트삭스|휴스턴 애스트로스|시애틀 매리너스|텍사스 레인저스|LA 에인절스|애슬레틱스|뉴욕 메츠|필라델피아 필리스|애틀랜타 브레이브스|마이애미 말린스|워싱턴 내셔널스|시카고 컵스|밀워키 브루어스|세인트루이스 카디널스|신시내티 레즈|피츠버그 파이리츠|LA 다저스|샌디에이고 파드리스|샌프란시스코 자이언츠|애리조나 다이아몬드백스|콜로라도 로키스'],
+    ['아이스하키', 'NHL', '보스턴 브루인스|버펄로 세이버스|디트로이트 레드윙스|플로리다 팬서스|몬트리올 캐나디언스|오타와 세너터스|탬파베이 라이트닝|토론토 메이플리프스|캐롤라이나 허리케인스|콜럼버스 블루재키츠|뉴저지 데블스|뉴욕 아일런더스|뉴욕 레인저스|필라델피아 플라이어스|피츠버그 펭귄스|워싱턴 캐피털스|시카고 블랙호크스|콜로라도 애벌랜치|댈러스 스타스|미네소타 와일드|내슈빌 프레더터스|세인트루이스 블루스|유타 매머드|위니펙 제츠|애너하임 덕스|캘거리 플레임스|에드먼턴 오일러스|LA 킹스|산호세 샤크스|시애틀 크라켄|밴쿠버 커넉스|베이거스 골든 나이츠'],
+    ['미식축구', 'NFL', '버펄로 빌스|마이애미 돌핀스|뉴잉글랜드 패트리어츠|뉴욕 제츠|볼티모어 레이븐스|신시내티 벵골스|클리블랜드 브라운스|피츠버그 스틸러스|휴스턴 텍슨스|인디애나폴리스 콜츠|잭슨빌 재규어스|테네시 타이탄스|덴버 브롱코스|캔자스시티 치프스|라스베이거스 레이더스|LA 차저스|댈러스 카우보이스|뉴욕 자이언츠|필라델피아 이글스|워싱턴 커맨더스|시카고 베어스|디트로이트 라이언스|그린베이 패커스|미네소타 바이킹스|애틀랜타 팰컨스|캐롤라이나 팬서스|뉴올리언스 세인츠|탬파베이 버커니어스|애리조나 카디널스|LA 램스|샌프란시스코 49ers|시애틀 시호크스'],
+    ['배구', 'V리그 남자부', '대한항공 점보스|현대캐피탈 스카이워커스|우리카드 우리WON|한국전력 빅스톰|삼성화재 블루팡스|KB손해보험 스타즈|OK저축은행 읏맨'],
+    ['배구', 'V리그 여자부', '흥국생명 핑크스파이더스|현대건설 힐스테이트|정관장 레드스파크스|한국도로공사 하이패스|GS칼텍스 KIXX|IBK기업은행 알토스|페퍼저축은행 AI 페퍼스'],
+    ['핸드볼', '독일 HBL', 'THW 킬|SC 마그데부르크|퓌흐제 베를린|MT 멜중겐|플렌스부르크|라인네카어 뢰벤|VfL 굼머스바흐|TBV 렘고|하노버 부르크도르프|괴핑겐|HC 에를랑겐|라이프치히 DHfK|HSV 함부르크|TVB 슈투트가르트|아이제나흐|베츨라어|비티히하임|포츠담'],
+    ['럭비', 'URC', '렌스터|먼스터|얼스터|코나트|에든버러 럭비|글래스고 워리어스|카디프 럭비|드래곤스 RFC|오스프리스|스칼렛츠|베네통 럭비|제브레 파르마|불스|라이언스|샤크스|스토머스'],
+    ['크리켓', 'IPL', '첸나이 슈퍼 킹스|뭄바이 인디언스|구자라트 타이탄스|델리 캐피털스|콜카타 나이트 라이더스|라자스탄 로열스|펀자브 킹스|러크나우 슈퍼 자이언츠|로열 챌린저스 벵갈루루|선라이저스 하이데라바드'],
+    ['크리켓', 'BBL', '애들레이드 스트라이커스|브리즈번 히트|호바트 허리케인스|멜버른 레니게이즈|멜버른 스타스|퍼스 스코처스|시드니 식서스|시드니 선더'],
+    ['e스포츠', 'LCK', 'T1|Gen.G|한화생명e스포츠|디플러스 기아|KT 롤스터|농심 레드포스|BNK 피어엑스|DRX|OK저축은행 브리온|DN 프릭스'],
+    ['e스포츠', 'LPL', 'Bilibili Gaming|Top Esports|JD Gaming|Weibo Gaming|LNG Esports|Invictus Gaming|Team WE|EDward Gaming|Oh My God|Ninjas in Pyjamas|Ultra Prime|Royal Never Give Up|ThunderTalk Gaming|FunPlus Phoenix|Anyone’s Legend|LGD Gaming'],
+  ].map(([sport, name, clubs]) => ({ sport, name, teams: clubs.split('|'), pairs: [], last: [] }));
+
+  // Empty each league's unordered fixture deck before reusing a pairing.
+  const recentLeagues = [];
+  function nextFixture() {
+    const league = pick(LEAGUES.filter(l => !recentLeagues.includes(l) && l.sport !== recentLeagues[0]?.sport));
+    recentLeagues.unshift(league);
+    recentLeagues.length = Math.min(10, recentLeagues.length);
+    const { sport, name, teams, pairs, last } = league;
+    if (!pairs.length) {
+      teams.forEach((a, i) => teams.slice(i + 1).forEach(b => pairs.push([a, b])));
+      shuffle(pairs);
+    }
+    const index = pairs.findIndex(pair => pair.every(team => !last.includes(team)));
+    const pair = pairs.splice(index, 1)[0];
+    league.last = pair;
+    const [h, a] = Math.random() < 0.5 ? pair : pair.slice().reverse();
+    return { sport, league: name, h, a, three: ['축구', '핸드볼', '럭비'].includes(sport) };
+  }
   const RSA_WORDS = ['AGI', 'BTC', 'ETH', 'KEY', 'API', 'GPU', 'USD', 'SOL', 'ZKP', 'DAO', 'LLM', 'RAG', 'DEX', 'MEV', 'TPU', 'NFT'];
   const PHRASES = [
     'AUTONOMOUS AGENT SETTLEMENT DONE', 'TRANSFER QUEUED FOR NEXT EPOCH', 'ARBITRAGE WINDOW OPEN ON VENUE B',
@@ -738,6 +786,7 @@
       const pct = v => (v * 100).toFixed(3) + '%';
       return {
         key: 'SPREAD', ko: '거래소 간 가격 차이', en: 'cross-venue · simulation', cls: 'title', ansCls: 'money',
+        trace: { asset, ask, bid, fee, slip },
         expr: `${asset}/USDT <span class="op">·</span> (Bidᵦ − Askₐ) / Askₐ`,
         steps: [
           `동시 호가 비교 · A 매도호가 ${NF2.format(ask)} · B 매수호가 ${NF2.format(bid)}`,
@@ -763,6 +812,7 @@
       const size = rand(2000, 3200) * scale, profit = size * net;
       return {
         key: 'ARB', ko: '삼각 차익거래', en: 'cycle detection · 3 legs',
+        trace: { path, B, E, eb, fee, slip },
         cls: 'code', ansCls: 'money',
         expr: `${path.join('<span class="arr">→</span>')}<span class="op">·</span>∏<i>r</i> &gt; 1`,
         steps: [
@@ -807,9 +857,7 @@
 
     // 양방 (sure bet): books disagree enough that backing every outcome locks in a profit
     surebet(scale = 1) {
-      const three = Math.random() < 0.4;
-      const [h, a] = shuffle(TEAMS.slice()).slice(0, 2);
-      const sport = three ? '축구' : pick(['테니스', 'e스포츠', '농구']);
+      const { sport, league, h, a, three } = nextFixture();
       const lab = three ? ['홈 승', '무', '원정 승'] : ['홈 승', '원정 승'];
       const target = rand(0.962, 0.99);
       const p0 = three ? [rand(0.3, 0.5), rand(0.22, 0.3)] : [rand(0.34, 0.66)];
@@ -820,12 +868,13 @@
       const books = shuffle(['A', 'B', 'C', 'D', 'E']).slice(0, odds.length);
       const T = rand(600, 1060) * scale, stakes = odds.map((o) => T / o / S), payout = T / S, profit = payout - T, edge = (1 / S - 1) * 100;
       return {
-        key: 'SUREBET', ko: '양방 베팅 차익', en: `${odds.length}-way sure bet`,
+        key: 'SUREBET', ko: `${sport} · ${league}`, en: '양방 차익',
+        trace: { odds, books, lab },
         cls: 'title', ansCls: 'money',
-        expr: `${h} <span class="op">vs</span> ${a}<span class="op">·</span>∑ 1/<i>o</i> = ${S.toFixed(4)} &lt; 1`,
+        expr: `${h} <span class="op">vs</span> ${a}`,
         steps: [
           `오즈 피드 · 북메이커 ${randInt(6, 14)}곳 · ${fmt(randInt(800, 3200))}개 마켓 · ${randInt(18, 70)}ms`,
-          `${sport} · ${h} vs ${a} · ${lab.join('/')} 시장`,
+          `${sport} · ${league} · ${lab.join('/')} 시장`,
           odds.map((o, k) => `${lab[k]} @${o.toFixed(2)} (Book ${books[k]})`).join(' · '),
           `내재확률 ${odds.map((o) => `1/${o.toFixed(2)}`).join(' + ')} = ${S.toFixed(4)} &lt; 1`,
           `배분식 xᵢ = T / (oᵢ × Σ) · 총 ${M(T)}`,
@@ -840,45 +889,10 @@
       };
     },
 
-    // 해시 홀짝: parity of the next block hash's last hex digit — statistics first, tiny Kelly stake, honest hit rate
+    // The timed task records a pick. Only an imported draw can settle it.
     oddeven() {
-      const N = 40, seq = Array.from({ length: N }, () => (Math.random() < 0.5 ? 1 : 0));
-      const k = seq.reduce((x, y) => x + y, 0);
-      const chi = ((k - N / 2) ** 2 + (N - k - N / 2) ** 2) / (N / 2), pv = erfc(Math.sqrt(chi / 2));
-      let R = 1;
-      for (let i = 1; i < N; i++) if (seq[i] !== seq[i - 1]) R++;
-      const mu = (2 * k * (N - k)) / N + 1, vr = ((mu - 1) * (mu - 2)) / (N - 1), z = vr > 0 ? (R - mu) / Math.sqrt(vr) : 0;
-      const last = seq[N - 1];
-      let ones = 0, from = 0;
-      for (let i = 1; i < N; i++) if (seq[i - 1] === last) { from++; if (seq[i] === 1) ones++; }
-      const pT = (ones + 1) / (from + 2);                  // P(홀 | last) · Laplace
-      const A = 20 + k, B = 20 + N - k, pB = A / (A + B);  // Beta(20,20) prior
-      const p = 0.5 * pT + 0.5 * pB, side = p >= 0.5 ? 1 : 0, q = side ? p : 1 - p;
-      const b = 0.96, fStar = (b * q - (1 - q)) / b;       // pays 1.96×
-      const bank = rand(120, 260), frac = Math.max(0.002, Math.min(0.03, fStar / 2)), stake = bank * frac;
-      const hit = Math.random() < 0.55, out = hit ? side : 1 - side;
-      const dig = pick((out ? '13579bdf' : '02468ace').split('')), hash = randHex(15) + dig, height = randInt(880000, 899999);
-      const pnl = hit ? stake * b : -stake;
-      const HJ = (v) => (v ? '홀' : '짝');
-      return {
-        key: 'ODDEVEN', ko: '해시 홀짝 예측', en: 'χ² · runs test · Bayes · Kelly',
-        cls: 'title', ansCls: hit ? 'money' : 'loss',
-        expr: `<span class="oes">${seq.slice(-18).map((v) => `<i class="oe ${v ? 'o' : 'e'}"></i>`).join('')}</span><span class="arr">→</span> ?`,
-        steps: [
-          `블록 #${fmt(height - N)}–${fmt(height - 1)} 해시 끝자리 · 홀 ${k} / 짝 ${N - k}`,
-          `χ² = ${chi.toFixed(3)} · p = ${pv.toFixed(3)} · ${pv < 0.05 ? '편향 의심' : '편향 유의하지 않음'}`,
-          `런 검정 · R = ${R} · E[R] = ${mu.toFixed(1)} · z = ${snf(z, 2)}`,
-          `전이 P(홀 | ${HJ(last)}) = ${pT.toFixed(3)} · 사후 Beta(${A}, ${B}) → ${pB.toFixed(3)}`,
-          `예측 ${HJ(side)} · p = ${q.toFixed(3)} · 켈리 f* = ${snf(fStar, 3)} → ${fStar <= 0 ? '최소 단위' : frac >= 0.03 ? '상한 3%' : '½켈리'} ${M(stake, 2)}`,
-        ],
-        cand: () => `#${fmt(height)} · 0x${randHex(10)}…`, candLabel: '다음 블록 대기',
-        candDone: `블록 #${fmt(height)} 확정 · 0x…${hash.slice(-6)} → 끝자리 ${dig}`,
-        answer: `${HJ(out)} · ${hit ? '+' : '−'}${M(Math.abs(pnl), 2)} <span class="approx">${hit ? '적중' : '미적중'} · 예측 ${HJ(side)}</span>`,
-        answerText: `${HJ(out)}:${hash}`,
-        chip: hit ? '✓ 적중' : '✕ 미적중', chipCls: hit ? '' : 'miss',
-        src: 'oddeven', rev: pnl,
-        note: `#${fmt(height)} ${HJ(out)} · 예측 ${HJ(side)}`,
-      };
+      return { key: 'POWERBALL', ko: '파워볼 홀짝', en: '네임드 5분', cls: 'title', rev: 0, src: 'oddeven',
+        expr: '파워볼 홀짝', steps: [], answer: '결과 대기', answerText: 'pending' };
     },
   };
 
@@ -1040,7 +1054,7 @@
     upsell: { ko: '추가 계약', c: '#c084fc' },
     tip: { ko: '고객 팁', c: '#fde68a' },
     surebet: { ko: '양방 차익', c: '#fbbf24' },
-    oddeven: { ko: '해시 홀짝', c: '#fca5a5' },
+    oddeven: { ko: '파워볼', c: '#fca5a5' },
   };
 
   /* ---------------------------------------------------------------------
@@ -1329,11 +1343,11 @@
       },
     },
 
-    // between client jobs the agents run their own money: sure bets, hash odd/even, triangular arbitrage
+    // Powerball picks settle separately once the result has been published.
     treasury: {
       w: 0, cat: 'market', self: true,
       names: ['Odds & Spread Desk', 'Cross-Market Router', 'Sports × Crypto', 'Delta Neutral Desk', 'Arbitrage Monitor'],
-      init(p) { p.x = { bank: Math.round(rand(165000, 205000)), hits: 0, tries: 0 }; },
+      init(p) { p.x = { bank: Math.round(rand(165000, 205000)) }; },
       ko: () => '스포츠 양방 · 거래소 간 차익 · 삼각 차익',
       plan: () => ['risk', 'surebet', 'spread', ...shuffle(['surebet', 'arb', 'surebet', 'spread', 'oddeven', 'surebet', 'arb', 'spread']), 'surebet', 'pnl'],
       st: {
@@ -1341,13 +1355,13 @@
           key: 'RISK', tag: '운용', ko: '운용 점검', en: 'risk limits · allocation', cat: 'market',
           expr: `자체 자금 ${M(p.x.bank, 2)} <span class="op">·</span> 손실 한도 2%`,
           feed: [{ t: 'think', text: '경기별 배당과 거래소 양쪽 호가를 비교할게요.' }, { t: 'think', text: '체결 비용을 빼고도 차익이 남는지 먼저 확인합니다.' }],
-          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 해시 홀짝', '한도 · 단일 포지션 ≤ 3% · 레버리지 없음', `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
+          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 파워볼 홀짝', '한도 · 단일 포지션 ≤ 3% · 레버리지 없음', `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
           answer: '운용 시작', answerText: `risk:${p.id}`, chip: '✓ 한도 설정', rev: 0,
         }),
         pnl: (p) => stage({
           key: 'PNL', tag: '정산', ko: '운용 정산', en: 'P&L · rebalance', cat: 'market',
           expr: `P&amp;L <span class="op">·</span> ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)}`, ansCls: p.rev >= 0 ? 'money' : 'loss',
-          steps: [`실현 손익 ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} · 수익률 ${((p.rev / p.x.bank) * 100).toFixed(2)}%`, `홀짝 ${p.x.hits}/${p.x.tries} 적중 · 손실은 한도 안`, '포지션 0 · 미체결 0 · 리밸런싱 완료', '운용 자금 → 트레저리 반환 ✓'],
+          steps: [`실현 손익 ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} · 수익률 ${((p.rev / p.x.bank) * 100).toFixed(2)}%`, `${pbSummary(p)}`, '포지션 0 · 미체결 0 · 리밸런싱 완료', '운용 자금 → 트레저리 반환 ✓'],
           answer: `${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} <span class="approx">운용 종료</span>`, answerText: `pnl:${p.id}`, chip: '✓ 정산', rev: 0,
         }),
       },
@@ -1427,7 +1441,7 @@
       let row;
       if (r < 0.08) { const n = randInt(11, 15); row = { src: 'milestone', d: `PRJ-${pad(seq - randInt(1, 3), 4)} · ${randInt(1, n)}/${n} ${pick(tags)}`, v: rand(6, 14) }; }
       else if (r < 0.84) {
-        const p = makeKind(pick(['surebet', 'surebet', 'surebet', 'spread', 'spread', 'arb', 'oddeven']), 1.1);
+        const p = makeKind(pick(['surebet', 'surebet', 'surebet', 'spread', 'spread', 'arb']), 1.1);
         row = { src: p.src, d: p.note, v: p.rev };
       }
       else row = { src: 'stream', d: `${randInt(30, 60)}s 집계 · ${fmt(randInt(40, 400))} req`, v: REV_STREAM * rand(30, 60) };
@@ -1523,7 +1537,14 @@
   if (!ENG.every((e) => S.engines[e.id] && S.engines[e.id].ws > 0)) S.engines = freshEngines(S.engines);
   if (!Number.isFinite(S.rev.growthStart)) S.rev.growthStart = Date.now();
   if (S.cur !== 'KRW') S.cur = 'USD';
-  if (!S.oe) { const n = randInt(800, 1600); S.oe = { n, h: Math.round(n * rand(0.53, 0.56)) }; }
+  if (S.pbProvider !== 'named-5m') {
+    if (Array.isArray(S.pb) && S.pb.length) S.pbDonghaeng = S.pb;
+    S.pbProvider = 'named-5m';
+    delete S.pbUrl;
+    S.pb = [];
+    delete S.oe;
+    S.ledger = S.ledger.filter(row => row.src !== 'oddeven');
+  }
   FXR.cur = S.cur;
   if (S.fx && S.fx.rate > 500 && S.fx.rate < 5000) FXR.rate = S.fx.rate;
   {
@@ -2622,6 +2643,7 @@
     await sleep(260);
     el.problem.innerHTML = '';
     el.problem.className = 'problem';
+    el.main.querySelector('.calc-trace')?.remove();
     el.steps.innerHTML = '';
     el.answer.innerHTML = '';
     el.answer.className = 'answer';
@@ -2634,6 +2656,7 @@
 
   // keep whole rows visible: drop the oldest rows (never a live visual) once the box overflows
   function trimSteps() {
+    if (!el.steps.clientHeight) return;
     while (el.steps.scrollHeight > el.steps.clientHeight + 1) {
       const kids = [...el.steps.children];
       const victim = kids.find((c, i) => i < kids.length - 1 && !c.classList.contains('viz'));
@@ -2641,6 +2664,7 @@
       victim.remove();
     }
   }
+  new ResizeObserver(trimSteps).observe(el.steps);
   function clearCur() {
     const prev = el.steps.querySelector('.step.cur');
     if (prev) prev.classList.remove('cur');
@@ -2843,38 +2867,268 @@
     return s;
   }
 
-  // Synthetic quote history. Its last sample is the calculated return on this position.
-  function edgeChart(prob) {
-    if (!Number.isFinite(prob.edgePct) || el.steps.clientHeight < 132) return null;
-    const row = feedRow('viz edge-chart', '<div class="vz-head mono"><span>모의 순수익률 · 손익분기선 0%</span><b></b></div><canvas></canvas>');
-    const cv = $('canvas', row), g = cv.getContext('2d'), label = $('b', row);
-    const edge = prob.edgePct, samples = [edge];
-    for (let j = 1; j < 160; j++) samples.unshift(samples[0] * 0.92 + edge * rand(-0.34, 0.39));
-    const bound = Math.max(...samples.map(Math.abs)) * 1.1;
-    let last = 0;
-    return f => {
-      const n = Math.min(159, 39 + Math.floor(f * 120));
-      if (n === last) return;
-      last = n;
-      const w = cv.clientWidth, h = cv.clientHeight;
-      cv.width = w * 2; cv.height = h * 2; g.scale(2, 2);
-      g.setLineDash([3, 4]); g.strokeStyle = '#485365';
-      g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke(); g.setLineDash([]);
-      const y = j => h * (1 - samples[j] / bound) / 2;
-      for (let j = n - 38; j <= n; j++) {
-        const x = (j - n + 38) * (w - 6) / 38 + 3;
-        g.strokeStyle = samples[j] >= 0 ? '#5eead4' : '#fa9199';
-        g.lineWidth = 1.6;
-        g.beginPath(); g.moveTo(x - (w - 6) / 38, y(j - 1)); g.lineTo(x, y(j)); g.stroke();
+  const pb = Powerball, pbDialog = $('#pbDialog'), pbStake = 10 / KRW_PER_UNIT;
+  const pbTime = r => `${r.date} · ${r.daily}회 · ${r.time}`;
+  const pbLabel = r => pb.validBall(r.ball) ? `${r.ball} ${pb.parity(r.ball)} · ${r.hit ? '적중' : '미적중'}` : '결과 대기';
+  let pbRecent = [], checkingPB = false, nextPBCheck = 0;
+  function pbSummary(proj) {
+    const r = S.pb.find(r => pb.key(r) === proj.x.pbPicks?.[proj.plan.indexOf('oddeven')]);
+    return r ? `N파워볼 ${r.daily}회 · ${pb.parity(r.side)} 예측 · ${pbLabel(r)}` : '파워볼 예측 없음';
+  }
+  function powerballStage(proj, i) {
+    const ref = proj.x.pbPicks ||= {};
+    let entry = S.pb.find(r => pb.key(r) === ref[i]);
+    if (!entry) {
+      entry = pb.predict(S.pb, proj.id, Date.now(), pbStake, pbRecent);
+      ref[i] = pb.key(entry);
+      save();
+      paintPB();
+    }
+    const side = pb.parity(entry.side);
+    const seq = entry.seq, odd = seq.reduce((a, b) => a + b, 0);
+    return { ...makeKind('oddeven'), tag: 'N파워볼', trace: seq.length >= 4 ? { seq } : null,
+      expr: `${entry.time} <span class="op">·</span> 마지막 공 → ${side}`,
+      steps: [
+        `네임드 N파워볼 5분 · ${pbTime(entry)} (KST)`,
+        '일반볼 5개 제외 · 여섯 번째 공 0~9만 판정',
+        seq.length ? `확인된 ${seq.length}회 · 홀 ${odd} / 짝 ${seq.length - odd}` : '확인된 이력 없음 · 첫 예측은 무작위',
+        `${side} 예측 저장 · 모의 금액 ${M(entry.stake)}`,
+        '회차와 파워볼 번호가 확인되면 자동 정산합니다',
+      ],
+      get answer() { return `${side} 예측 · ${pbLabel(entry)}`; },
+      answerText: pb.key(entry) + '/' + side, chip: '예측 저장', ansCls: 'title',
+    };
+  }
+  function paintPB() {
+    const now = Date.now();
+    const done = S.pb.filter(r => pb.validBall(r.ball)), pending = S.pb.filter(r => !pb.validBall(r.ball));
+    const ready = pending.filter(r => r.release <= now);
+    const latest = pbRecent.at(-1);
+    $('#pbOpen').classList.toggle('ready', ready.length > 0);
+    $('#pbOpen').title = `네임드 N파워볼 5분 · 미정산 ${pending.length}건 (P)`;
+    if (!pbDialog.open) return;
+    $('#pbInfo').textContent = `적중 ${done.filter(r => r.hit).length} / ${done.length}건　·　결과 대기 ${pending.length}건`;
+    $('#pbRecent').textContent = latest ? `${pbTime(latest)} · #${latest.round}` :
+      checkingPB ? '최근 회차를 확인 중입니다.' : '확인된 회차가 없습니다.';
+    $('#pbNumbers').replaceChildren();
+    if (latest) {
+      for (const n of [...latest.general, latest.ball]) {
+        const ball = document.createElement('b');
+        ball.textContent = n;
+        $('#pbNumbers').append(ball);
       }
-      label.style.color = g.fillStyle = g.strokeStyle;
-      label.textContent = (samples[n] > 0 ? '+' : '') + samples[n].toFixed(3) + '%';
-      g.beginPath(); g.arc(w - 3, y(n), 2.6, 0, Math.PI * 2); g.fill();
+      $('#pbParity').textContent = pb.parity(latest.ball);
+    }
+    const next = pb.next(now), reserved = pending.some(r => r.draw === next.draw);
+    $('#pbPredict').disabled = reserved;
+    $('#pbPredict').textContent = `${next.time} · ${reserved ? '예측 저장됨' : '다음 회차 예측 저장'}`;
+    const last = pending.at(-1);
+    $('#pbNext').textContent = last ? `${pbTime(last)} · ${pb.parity(last.side)} 예측` : '운용 중 홀짝 단계에서 다음 추첨 예측을 자동 저장합니다.';
+    $('#pbRefresh').disabled = checkingPB;
+    $('#pbRefresh').textContent = checkingPB ? '확인 중…' : '지금 조회';
+    const history = $('#pbHistory');
+    history.replaceChildren();
+    for (const r of S.pb.slice(-80).reverse()) {
+      const line = document.createElement('div');
+      line.className = 'pb-row';
+      const detail = document.createElement('span'), verdict = document.createElement('b');
+      detail.textContent = `${r.date.slice(5)} · ${r.daily}회 · ${pb.parity(r.side)} 예측`;
+      verdict.textContent = pbLabel(r);
+      if (pb.validBall(r.ball)) {
+        verdict.className = r.hit ? 'win' : 'miss';
+        verdict.textContent += ' ' + (r.hit ? '+' : '') + money(r.delta);
+        detail.textContent += ' · #' + r.round;
+      }
+      line.append(detail, verdict);
+      history.append(line);
+    }
+  }
+  function applyPB(text, source) {
+    const now = Date.now(), found = pb.parse(text);
+    const changes = pb.match(S.pb, found, now);
+    const published = [...found.values()].filter(r => r.draw <= now && r.written <= now);
+    const merged = new Map(pbRecent.map(r => [pb.key(r),r]));
+    for (const r of published) merged.set(pb.key(r), r);
+    pbRecent = [...merged.values()].sort((a, b) => a.draw - b.draw).slice(-288);
+    if (!changes.length) {
+      const late = S.pb.some(r => r.release <= now && !pb.validBall(r.ball));
+      return late ? '일치하는 회차가 아직 없습니다. 확인 전까지 정산을 보류합니다.' : `${pb.clock(now)} · ${source} 확인`;
+    }
+    let net = 0;
+    for (const {entry, ball, round, hit, delta} of changes) {
+      Object.assign(entry, {ball, round, hit, delta, source, checked: now});
+      const note = `${entry.date.slice(5)} ${entry.daily}회 · 예측 ${pb.parity(entry.side)} → ${pbLabel(entry)}`;
+      credit(delta);
+      net += delta;
+      if (active?.id === entry.project) active.rev += delta;
+      S.ledger.unshift({id: rowId(), src: 'oddeven', d: note, v: delta, t: now});
+      log('rev', note + ' · ' + money(delta), hit ? 'gold' : 'warn');
+    }
+    S.ledger = S.ledger.slice(0, 14);
+    save();
+    renderLedger(false); paintRev(); updateActive(); showDelta(net);
+    const msg = `${changes.length}건 대조 · 적중 ${changes.filter(c => c.hit).length}건 · 모의 손익 ${money(net)}`;
+    if (!pbDialog.open) toast(msg);
+    return msg;
+  }
+  function openPB() {
+    if (pbDialog.open) return;
+    pbDialog.showModal();
+    paintPB();
+    syncPB();
+  }
+  $('#pbOpen').onclick = openPB;
+  $('#pbPredict').onclick = () => {
+    pb.predict(S.pb, active?.tpl === 'treasury' ? active.id : null, Date.now(), pbStake, pbRecent);
+    save(); paintPB();
+    $('#pbStatus').textContent = '예측을 저장했습니다. 네임드 결과가 확인되면 자동 정산됩니다.';
+  };
+  $('#pbClose').onclick = () => pbDialog.close();
+  $('#pbRefresh').onclick = () => syncPB(true);
+  $('#pbApply').onclick = () => {
+    try {
+      $('#pbStatus').textContent = applyPB($('#pbInput').value, '네임드 자료 입력');
+      $('#pbInput').value = '';
+      paintPB();
+    } catch { $('#pbStatus').textContent = '네임드 N파워볼 5분의 원본 결과 JSON을 확인해 주세요.'; }
+  };
+  async function syncPB(force = false) {
+    const now = Date.now();
+    if (checkingPB || (!force && (document.hidden || now < nextPBCheck))) return;
+    checkingPB = true;
+    paintPB();
+    // Named does not send browser CORS headers. Only the public results URL and
+    // a shared draw bucket go to Reader. No prediction or account data is sent.
+    const bucket = Math.floor((now + 25000) / 300000);
+    const url = 'https://r.jina.ai/' + pb.source + '?draw=' + bucket;
+    try {
+      const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw Error('조회 실패');
+      const text = await response.text();
+      if (text.length > 500000) throw Error('결과 크기 오류');
+      $('#pbStatus').textContent = applyPB(text, '네임드');
+      const stale = !pbRecent.length || pbRecent.at(-1).draw < bucket * 300000 - 25000;
+      nextPBCheck = stale ? now + 60000 : (bucket + 1) * 300000 - 20000;
+    } catch {
+      $('#pbStatus').textContent = '네임드 결과 확인 지연 · 1분 뒤 재시도합니다. 미확인 건은 정산하지 않습니다.';
+      nextPBCheck = now + 60000;
+    } finally { checkingPB = false; paintPB(); }
+  }
+
+  // Reprice the same route on each simulated quote. The final quote has zero drift.
+  function traceSample(prob, drift, progress) {
+    const t = prob.trace;
+    const pct = x => (100 * x).toFixed(3) + '%';
+    if (prob.kind === 'arb') {
+      const { B, E, eb, path, fee, slip } = t;
+      const forward = path[1] === 'BTC';
+      const quote = eb * (1 + drift * 0.003);
+      const common = 1 + drift * 0.0012;
+      const buy = (forward ? B : E) * common, sell = (forward ? E : B) * common;
+      const first = 1000 / buy, second = forward ? first / quote : first * quote;
+      const gross = second * sell, retained = (1 - fee) ** 3;
+      const net = gross * retained / 1000 - 1 - slip;
+      return { value: net * 100, rows: [
+        [path[0] + ' → ' + path[1], '1000 ÷ ' + buy.toFixed(2), first.toFixed(7)],
+        [path[1] + ' → ' + path[2], first.toFixed(7) + (forward ? ' ÷ ' : ' × ') + quote.toFixed(7), second.toFixed(7)],
+        [path[2] + ' → ' + path[3], second.toFixed(7) + ' × ' + sell.toFixed(2), gross.toFixed(4)],
+        ['비용 차감', '수수료 3회 + 슬리피지', pct(gross / 1000 * (1 - retained) + slip)],
+      ] };
+    }
+    if (prob.kind === 'spread') {
+      const { ask, bid, fee, slip } = t;
+      const b = bid * (1 + drift * 0.007), r = b / ask, cost = (1 + r) * fee + slip;
+      return { value: (r - 1 - cost) * 100, rows: [
+        ['A · ASK', '매수 호가', ask.toFixed(3)],
+        ['B · BID', '매도 호가', b.toFixed(3)],
+        ['가격 차이', b.toFixed(2) + ' − ' + ask.toFixed(2), (b - ask).toFixed(3)],
+        ['순수익률', pct(r - 1) + ' − ' + pct(cost), pct(r - 1 - cost)],
+      ] };
+    }
+    if (prob.kind === 'surebet') {
+      const odds = t.odds.map((o, i) => o * (1 + drift * (0.055 - i * 0.012)));
+      const sum = odds.reduce((s, o) => s + 1 / o, 0);
+      const rows = odds.map((o, i) => [t.lab[i] + ' · ' + t.books[i], '1 ÷ ' + o.toFixed(4), (1 / o).toFixed(6)]);
+      rows.push(['내재확률 합', 'Σ (1 / odds)', sum.toFixed(6)]);
+      return { value: (1 / sum - 1) * 100, rows };
+    }
+    const n = Math.min(t.seq.length, 1 + Math.floor(progress * (t.seq.length - 1)));
+    const odd = t.seq.slice(0, n).reduce((s, x) => s + x, 0);
+    const posterior = (odd + 20) / (n + 40);
+    return { value: posterior * 100, rows: [
+      ['표본', '홀 ' + odd + ' + 짝 ' + (n - odd), n + ' 블록'],
+      ['홀 비율', odd + ' ÷ ' + n, pct(odd / n)],
+      ['사후확률', (odd + 20) + ' ÷ ' + (n + 40), pct(posterior)],
+    ] };
+  }
+
+  function startTrace(prob) {
+    if (!prob.trace) return null;
+    const sports = prob.kind === 'surebet', parity = prob.kind === 'oddeven';
+    const panel = document.createElement('div');
+    panel.className = 'calc-trace mono';
+    panel.innerHTML = `<div class="calc-head"><i></i><span>모의 계산</span><b></b></div>
+      <div class="calc-rows"></div>
+      <div class="calc-plot"><div><span>${parity ? '홀 사후확률' : '순수익률'}</span><strong></strong></div><canvas></canvas></div>
+      ${sports ? '<div class="calc-scan"><em>동시 탐색</em><span></span></div>' : ''}`;
+    el.steps.before(panel);
+    const cv = $('canvas', panel), g = cv.getContext('2d');
+    const counter = $('.calc-head b', panel), label = $('strong', panel);
+    const scan = $('.calc-scan span', panel), rows = $('.calc-rows', panel);
+    const history = [], baseline = parity ? 50 : 0;
+    let prev = -1, drift = 0, fixtureAt = -1;
+    const nextDrift = () => drift = clamp(drift * 0.88 + rand(-0.37, 0.37), -1, 1);
+    if (!parity) for (let i = 0; i < 40; i++) history.push(traceSample(prob, nextDrift(), 0).value);
+
+    function draw(value) {
+      const w = cv.clientWidth, h = cv.clientHeight;
+      if (!w || !h) return;
+      if (cv.width !== w * 2 || cv.height !== h * 2) { cv.width = w * 2; cv.height = h * 2; }
+      g.setTransform(2, 0, 0, 2, 0, 0);
+      g.clearRect(0, 0, w, h);
+      const lo = Math.min(baseline, ...history), hi = Math.max(baseline, ...history);
+      const y = v => h - 5 - (h - 10) * (v - lo) / (hi - lo || 1);
+      const x = i => w - 5 - (history.length - 1 - i) * (w - 7) / 39;
+      g.strokeStyle = '#435064'; g.lineWidth = 1; g.setLineDash([3, 4]);
+      g.beginPath(); g.moveTo(0, y(baseline)); g.lineTo(w, y(baseline)); g.stroke(); g.setLineDash([]);
+      const color = parity ? '#9faeff' : value >= 0 ? '#5eead4' : '#fb929e';
+      label.style.color = color;
+      g.beginPath();
+      history.forEach((v, i) => g.lineTo(x(i), y(v)));
+      g.lineWidth = 1.5; g.strokeStyle = color; g.stroke();
+      const grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, color + '40'); grad.addColorStop(1, color + '00');
+      g.lineTo(w - 5, h); g.lineTo(x(0), h); g.fillStyle = grad; g.fill();
+      g.fillStyle = color; g.beginPath(); g.arc(w - 5, y(value), 2.6, 0, Math.PI * 2); g.fill();
+    }
+
+    return f => {
+      const tick = Math.floor((performance.now() - taskStart) / 380);
+      if (tick === prev && f < 1) return;
+      prev = tick;
+      const { rows: data, value } = traceSample(prob, nextDrift() * Math.min(1, (1 - f) * 8), f);
+      counter.textContent = f === 1 ? '✓ 완료' : '#' + pad(tick, 4);
+      if (!rows.childElementCount) rows.innerHTML = '<div><span></span><span></span><b></b></div>'.repeat(data.length);
+      data.forEach((cells, i) => {
+        const row = rows.children[i];
+        row.classList.toggle('hot', i === (f === 1 ? data.length - 1 : tick % data.length));
+        cells.forEach((text, j) => { if (row.children[j].textContent !== text) row.children[j].textContent = text; });
+      });
+      if (scan && tick >= fixtureAt && f < 1) {
+        const { sport, league, h, a } = nextFixture();
+        scan.textContent = sport + ' · ' + league + '　' + h + ' vs ' + a;
+        scan.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
+        fixtureAt = tick + 7;
+      }
+      history.push(value);
+      if (history.length > 40) history.shift();
+      label.textContent = (parity || value < 0 ? '' : '+') + value.toFixed(3) + '%';
+      draw(value);
     };
   }
 
   async function runTask(proj, i) {
-    const prob = buildStage(proj, i);
+    const prob = proj.plan[i] === 'oddeven' ? powerballStage(proj, i) : buildStage(proj, i);
     lastKind = prob.kind || '';
     const eng = pickEngine();
     currentEngine = eng.id;
@@ -2898,7 +3152,8 @@
     const workMs = prob.viz ? rand(68000, 92000) : rand(37000, 59000);
     if (prob.viz) prob.viz.ms = workMs * 0.69;
     const workStart = performance.now();
-    let plot = edgeChart(prob);
+    const plot = startTrace(prob);
+    if (plot) plot(0);
     let vizP = null;
     for (let s = 0; s < prob.steps.length; s++) {
       if (prob.viz && !vizP && s === (prob.vizAt ?? 1)) vizP = startViz(prob.viz);
@@ -2907,7 +3162,6 @@
       const end = workStart + workMs * (s + 1) / prob.steps.length;
       while (performance.now() < end) {
         const progress = (performance.now() - workStart) / workMs;
-        if (!plot && Number.isFinite(prob.edgePct) && el.steps.clientHeight >= 132) plot = edgeChart(prob);
         if (plot) plot(progress);
         el.bar.style.width = (progress * (total - 2) / total) * 100 + '%';
         graph.step(i, progress);
@@ -2921,7 +3175,7 @@
     graph.step(i, 1);
     el.bar.style.width = ((total - 2) / total) * 100 + '%';
     await showAnswer(prob);
-    log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `step ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · verified`, 'ok');
+    log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `step ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · ${prob.kind === 'oddeven' ? '예측 저장' : 'verified'}`, 'ok');
     if (prob.post) await playFeed(prob.post, eng, proj);
     await sleep(250);
     const res = await sealPhase(proj, i, prob);
@@ -2933,19 +3187,17 @@
 
     graph.finish(i, { key: prob.key, hash: res.hash, cat: prob.cat });
     if (prob.kind === 'oddeven') {
-      proj.x.tries = (proj.x.tries || 0) + 1;
-      S.oe.n++;
-      if (prob.rev > 0) { proj.x.hits = (proj.x.hits || 0) + 1; S.oe.h++; }
+      el.settle.innerHTML = '<span class="lbl">POWERBALL</span><span class="sd"></span>';
+      $('.sd', el.settle).textContent = prob.answer + ' · 상단 파워볼에서 확인';
     }
-    const extra = prob.kind === 'oddeven' ? ` · 누적 적중 ${((S.oe.h / S.oe.n) * 100).toFixed(1)}% (${fmt(S.oe.n)}판)` : '';
     if (prob.rev > 0) {
       graph.payout(i);
       const lbl = { milestone: 'MILESTONE', upsell: 'UPSELL' }[prob.src] || 'SETTLE';
-      el.settle.innerHTML = `<span class="lbl">${lbl}</span><span class="sv">+${M(prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note}${extra} → treasury</span>`;
+      el.settle.innerHTML = `<span class="lbl">${lbl}</span><span class="sv">+${M(prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note} → treasury</span>`;
       log('rev', `${SRC[prob.src].ko} · ${prob.note} · +${M(prob.rev)}`, 'gold');
       settle(prob.rev, prob.src, prob.note, $('.sv', el.settle));
     } else if (prob.rev < 0) {
-      el.settle.innerHTML = `<span class="lbl loss">LOSS</span><span class="sv neg">−${M(-prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note}${extra} · 한도 내 손실</span>`;
+      el.settle.innerHTML = `<span class="lbl loss">LOSS</span><span class="sv neg">−${M(-prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note} · 한도 내 손실</span>`;
       log('rev', `${SRC[prob.src].ko} · ${prob.note} · −${M(-prob.rev)} · 한도 내`, 'warn');
       debit(-prob.rev, prob.src, prob.note);
     }
@@ -3002,7 +3254,7 @@
   function showSummary(proj, root, dur, bonus) {
     const T = JOBS[proj.tpl], nx = Qp[0], tot = proj.rev + bonus;
     const review = T.self
-      ? `스포츠 · 코인 모의 정산 완료 · 홀짝 ${proj.x.hits || 0}/${proj.x.tries || 0} 적중`
+      ? `스포츠 · 코인 모의 정산 완료 · ${pbSummary(proj)}`
       : `“${pick(T.thanks)[0]}” <span class="dim">— ${proj.client} ★ 5.0</span>`;
     el.summary.innerHTML = `
       <div class="sum-in">
@@ -3124,7 +3376,7 @@
     const proj = newProject(tpl);
     if (self) {
       await addStep(`자체 운용 등록 · ${proj.name} · 자금 ${M(proj.x.bank, 2)}`, 4);
-      el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">스포츠 양방 · 코인 차익 · 해시 홀짝 · ${proj.n}단계</span>`;
+      el.seal.innerHTML = `<span class="lbl">SELF-RUN</span><span class="nn">${proj.id}</span><span class="hh">스포츠 양방 · 코인 차익 · 파워볼 홀짝 · ${proj.n}단계</span>`;
       el.seal.classList.add('found');
       log('scout', `모의 시장 탐색 완료 · ${proj.id} · ${proj.name}`, 'ok');
       k = units - 1;
@@ -3175,7 +3427,6 @@
     proj.start = Date.now();
     proj.done = 0;
     proj.rev = 0;
-    if (proj.tpl === 'treasury') { proj.x.hits = 0; proj.x.tries = 0; }
     active = S.active = proj;
     hashes = [];
     renderQueue(true);
@@ -3210,10 +3461,6 @@
       for (let i = 0; i < proj.done; i++) {
         const result = buildStage(proj, i);
         proj.rev += result.rev;
-        if (result.kind === 'oddeven') {
-          proj.x.tries++;
-          if (result.rev > 0) proj.x.hits++;
-        }
       }
     }
     S.queue = Qp;
@@ -3398,9 +3645,11 @@
   const MONEY_SEL = '.rev, .s-total, .m, .lg-v, .qi-est, .ac-rev, #revHour';
   document.addEventListener('click', (e) => { if (e.target.closest(MONEY_SEL)) toggleCur(); });
   el.revBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCur(); } });
-  document.addEventListener('dblclick', (e) => { if (!e.target.closest(MONEY_SEL)) toggleFull(); });
+  document.addEventListener('dblclick', (e) => { if (!pbDialog.open && !e.target.closest(MONEY_SEL)) toggleFull(); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'f' || e.key === 'F') toggleFull();
+    if (pbDialog.open) return;
+    if (e.key.toLowerCase() === "p") openPB();
+    else if (e.key === 'f' || e.key === 'F') toggleFull();
     else if (e.key === 'c' || e.key === 'C') toggleCur();
   });
   if (!document.documentElement.requestFullscreen) btnFull.hidden = true;
@@ -3460,4 +3709,10 @@
   ]));
   ambient();
   boot();
+  syncPB();
+  setInterval(() => {
+    if (pbDialog.open && !document.hidden) paintPB();
+    syncPB();
+  }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPB(); });
 })();
