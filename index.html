@@ -44,14 +44,19 @@
           <rect x="16" y="15" width="32" height="8" rx="2.5" fill="url(#lg3)"/>
         </svg>
         <div class="brand-text">
-          <div class="brand-title">Autonomous Workload <button class="live" id="pbOpen" aria-haspopup="dialog" title="파워볼 추첨 결과 대조 (P)"><i></i>파워볼</button></div>
+          <div class="brand-title"><span>Autonomous Workload</span>
+            <button class="live" id="sportsOpen" aria-haspopup="dialog" title="스포츠 체결 및 정산 (S)">스포츠 <b id="sportsCount">0</b></button>
+            <button class="live" id="pbOpen" aria-haspopup="dialog" title="파워볼 추첨 결과 대조 (P)"><i></i>파워볼</button>
+          </div>
           <div class="brand-sub">node-01 · 자율 에이전트 24/7</div>
         </div>
       </div>
       <div class="stats">
         <div class="stat s-up"><span class="k">가동 시간</span><span class="v mono" id="uptime">—</span></div>
-        <div class="stat s-proj"><span class="k">완료 프로젝트</span><span class="v mono" id="statProjects">—</span></div>
-        <div class="stat s-task"><span class="k">해결한 작업</span><span class="v mono" id="statTasks">—</span></div>
+        <div class="work-counts" role="group" aria-label="완료 현황">
+          <div class="stat s-proj"><span class="k"><span>완료 </span>프로젝트</span><span class="v mono" id="statProjects">—</span></div>
+          <div class="stat s-task"><span class="k"><span>해결한 </span>작업</span><span class="v mono" id="statTasks">—</span></div>
+        </div>
         <div class="stat s-rate"><span class="k">해시 처리량</span><span class="v mono" id="statRate">—</span></div>
         <div class="stat s-total"><span class="k">누적 수익</span><span class="v mono" id="revTotal">—</span></div>
         <div class="rev" role="button" tabindex="0" title="클릭: 달러 ⇄ 원화">
@@ -119,7 +124,7 @@
 
     <section class="panel ledger">
       <div class="panel-head">
-        <span>수익 정산</span>
+        <button id="ledgerOpen" aria-haspopup="dialog" type="button">정산 내역 <span aria-hidden="true">›</span></button>
         <span class="mono dim" id="revHour"></span>
       </div>
       <canvas id="revBars"></canvas>
@@ -138,6 +143,19 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <dialog id="ledgerDialog" aria-labelledby="ledgerTitle">
+    <div class="pb-head"><h2 id="ledgerTitle">최근 정산 내역</h2><button id="ledgerClose" type="button" aria-label="닫기">×</button></div>
+    <ol id="ledgerList" class="lg"></ol>
+  </dialog>
+  <dialog id="sportsDialog" aria-labelledby="sportsTitle">
+    <div class="pb-head"><h2 id="sportsTitle">스포츠 양방</h2><button id="sportsClose" type="button" aria-label="닫기">×</button></div>
+    <p>종료된 경기는 다음 프로젝트 시작 전에 순서대로 정산합니다.</p>
+    <div class="sport-tabs">
+      <button id="sportsWaiting" type="button" aria-pressed="true">결과 대기</button>
+      <button id="sportsPaid" type="button" aria-pressed="false">정산 내역</button>
+    </div>
+    <div id="sportsList"></div>
+  </dialog>
   <dialog id="pbDialog" aria-labelledby="pbTitle">
     <div class="pb-head"><h2 id="pbTitle">네임드 N파워볼 · 5분</h2><button type="button" id="pbClose" aria-label="닫기">×</button></div>
     <div class="pb-links"><a href="https://named.net/#/minigame/nball/powerball5" target="_blank" rel="noopener noreferrer">네임드 중계 ↗</a><button id="pbRefresh" type="button">지금 조회</button></div>
@@ -157,6 +175,7 @@
     </details>
     <p class="pb-foot">한국 시각 기준 · 매일 288회 · Jina Reader를 통한 자동 조회<br>마지막 공이 0이면 짝입니다. 적중 +9.6원 · 미적중 −10원<br>손익은 이 브라우저에만 기록됩니다.</p>
   </dialog>
+  <script src="sports.js" defer></script>
   <script src="powerball.js" defer></script>
   <script src="app.js" defer></script>
 </body>

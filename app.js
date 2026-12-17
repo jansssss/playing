@@ -866,11 +866,12 @@
       let S = odds.reduce((x, o) => x + 1 / o, 0);
       while (S > 0.993) { for (let k = 0; k < odds.length; k++) odds[k] = Math.round(odds[k] * 100 + 1) / 100; S = odds.reduce((x, o) => x + 1 / o, 0); }
       const books = shuffle(['A', 'B', 'C', 'D', 'E']).slice(0, odds.length);
-      const T = rand(600, 1060) * scale, stakes = odds.map((o) => T / o / S), payout = T / S, profit = payout - T, edge = (1 / S - 1) * 100;
+      const T = rand(600, 1060) * scale, stakes = odds.map((o) => T / o / S);
       return {
-        key: 'SUREBET', ko: `${sport} · ${league}`, en: '양방 차익',
+        key: 'SUREBET', ko: `${sport} · ${league}`, en: '양방 주문',
+        ticket: { sport, league, h, a, lab, odds, books, stakes, total: T },
         trace: { odds, books, lab },
-        cls: 'title', ansCls: 'money',
+        cls: 'title',
         expr: `${h} <span class="op">vs</span> ${a}`,
         steps: [
           `오즈 피드 · 북메이커 ${randInt(6, 14)}곳 · ${fmt(randInt(800, 3200))}개 마켓 · ${randInt(18, 70)}ms`,
@@ -879,13 +880,12 @@
           `내재확률 ${odds.map((o) => `1/${o.toFixed(2)}`).join(' + ')} = ${S.toFixed(4)} &lt; 1`,
           `배분식 xᵢ = T / (oᵢ × Σ) · 총 ${M(T)}`,
           stakes.map((v, k) => `${books[k]} ${M(v)} × ${odds[k].toFixed(2)}`).join(' · '),
-          `어느 결과든 지급 ${M(payout, 2)} · ${odds.length}/${odds.length} 레그 체결 · ${randInt(60, 240)}ms ✓`,
+          `주문 ${odds.length}건 접수 · 전액 배분 확인 · ${randInt(60, 240)}ms ✓`,
         ],
-        answer: `+${M(profit, 2)} <span class="approx">수익률 ${edge.toFixed(2)}%</span>`, answerText: profit.toFixed(4),
+        answer: `주문 ${M(T)} <span class="approx">경기 결과 대기</span>`, ansCls: 'title', answerText: [league, h, a, ...odds].join('/'),
         cand: () => `${pick([h, a])} @${rand(1.5, 3.6).toFixed(2)} · ∑ ${rand(0.985, 1.04).toFixed(4)}`, candLabel: '오즈 스캔',
         chip: '✓ 체결 완료',
-        src: 'surebet', rev: profit, edgePct: edge,
-        note: `${h} vs ${a} · ${edge.toFixed(2)}%`,
+        src: 'surebet', rev: 0, note: `${h} vs ${a}`,
       };
     },
 
@@ -1361,7 +1361,7 @@
         pnl: (p) => stage({
           key: 'PNL', tag: '정산', ko: '운용 정산', en: 'P&L · rebalance', cat: 'market',
           expr: `P&amp;L <span class="op">·</span> ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)}`, ansCls: p.rev >= 0 ? 'money' : 'loss',
-          steps: [`실현 손익 ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} · 수익률 ${((p.rev / p.x.bank) * 100).toFixed(2)}%`, `${pbSummary(p)}`, '포지션 0 · 미체결 0 · 리밸런싱 완료', '운용 자금 → 트레저리 반환 ✓'],
+          steps: [`실현 손익 ${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} · 수익률 ${((p.rev / p.x.bank) * 100).toFixed(2)}%`, pbSummary(p), sportsSummary(p), '경기 종료 전 주문은 손익에서 제외합니다'],
           answer: `${p.rev >= 0 ? '+' : '−'}${M(Math.abs(p.rev), 2)} <span class="approx">운용 종료</span>`, answerText: `pnl:${p.id}`, chip: '✓ 정산', rev: 0,
         }),
       },
@@ -1416,7 +1416,6 @@
   const LS_KEY = 'awm.state.v2', LS_OLD = 'awm.state.v1';
   const AVG_PROJECT_MS = 930000;
   const WEEK = 7 * 86400000, REV_MS = UNITS_PER_DAY / 86400000;
-  const REV_STREAM = 0.003;
   const tier = (t) => clamp(Math.floor((t - S.rev.growthStart) / WEEK), 0, 10);
   const growth = (t = Date.now()) => 1 + tier(t) * 0.05;
   function accrued(from, to) {
@@ -1433,6 +1432,7 @@
   const fakeHist = (factor = 1) => Array.from({ length: 60 }, () => (factor * UNITS_PER_DAY / 1440) * rand(0.35, 1.5) * (Math.random() < 0.12 ? rand(1.5, 2.6) : 1));
   const rowId = () => 'L' + Date.now().toString(36) + randHex(4);
   const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const ledgerTime = t => dayKey(t) === dayKey() ? hm(t) : dayKey(t).slice(5) + ' ' + hm(t);
   function fakeLedger(now, seq) {
     const out = [], tags = ['기획', '검토', '스캔', '변환', '엑셀', '수집', '작성', '납품'];
     let t = now - randInt(4, 15) * 1000;
@@ -1440,11 +1440,10 @@
       const r = Math.random();
       let row;
       if (r < 0.08) { const n = randInt(11, 15); row = { src: 'milestone', d: `PRJ-${pad(seq - randInt(1, 3), 4)} · ${randInt(1, n)}/${n} ${pick(tags)}`, v: rand(6, 14) }; }
-      else if (r < 0.84) {
-        const p = makeKind(pick(['surebet', 'surebet', 'surebet', 'spread', 'spread', 'arb']), 1.1);
+      else {
+        const p = makeKind(pick(['spread', 'spread', 'arb']), 1.1);
         row = { src: p.src, d: p.note, v: p.rev };
       }
-      else row = { src: 'stream', d: `${randInt(30, 60)}s 집계 · ${fmt(randInt(40, 400))} req`, v: REV_STREAM * rand(30, 60) };
       out.push({ id: rowId() + i, ...row, t });
       t -= randInt(35, 75) * 1000;
     }
@@ -1537,6 +1536,7 @@
   if (!ENG.every((e) => S.engines[e.id] && S.engines[e.id].ws > 0)) S.engines = freshEngines(S.engines);
   if (!Number.isFinite(S.rev.growthStart)) S.rev.growthStart = Date.now();
   if (S.cur !== 'KRW') S.cur = 'USD';
+  S.sports ||= { pending: [], history: [] };
   if (S.pbProvider !== 'named-5m') {
     if (Array.isArray(S.pb) && S.pb.length) S.pbDonghaeng = S.pb;
     S.pbProvider = 'named-5m';
@@ -1656,8 +1656,7 @@
     const m = Math.floor(Date.now() / 60000);
     if (S.rev.min !== m) {
       const k = clamp(m - S.rev.min, 1, 60);
-      // minutes the timers slept through (background tab) still earned
-      for (let i = 0; i < k; i++) S.rev.hist.push(i < k - 1 ? (UNITS_PER_DAY / 1440) * growth() * rand(0.5, 1.3) : 0);
+      for (let i = 0; i < k; i++) S.rev.hist.push(0);
       S.rev.hist = S.rev.hist.slice(-60);
       S.rev.min = m;
     }
@@ -1677,10 +1676,28 @@
   function paintRev() {
     el.revToday.textContent = money(S.rev.today, 4);
     el.revTotal.textContent = money(S.rev.total, 2);
+    for (const amount of [el.revToday, el.revTotal]) amount.style.setProperty('--digits', amount.textContent.length);
     const hourly = S.rev.hist.reduce((a, b) => a + b, 0);
     el.revHour.textContent = `최근 1시간 ${hourly < 0 ? '' : '+'}${money(hourly, 2)}`;
   }
+  const ledgerDialog = $('#ledgerDialog');
+  function paintLedgerList() {
+    if (!ledgerDialog.open) return;
+    $('#ledgerList').innerHTML = S.ledger.map(r => {
+      const src = SRC[r.src] || SRC.compute;
+      return `<li><span class="lg-s" style="color:${src.c}">${src.ko} · ${ledgerTime(r.t)}</span>
+        <span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${money(r.v)}</span>
+        <span class="lg-d">${r.d}</span></li>`;
+    }).join('');
+  }
+  $('#ledgerOpen').onclick = () => {
+    ledgerDialog.showModal();
+    paintLedgerList();
+    $('#ledgerList').scrollTop = 0;
+  };
+  $('#ledgerClose').onclick = () => ledgerDialog.close();
   function renderLedger(animate) {
+    paintLedgerList();
     const build = () => {
       el.ledger.innerHTML = S.ledger.map((r) => {
         const s = SRC[r.src] || SRC.compute;
@@ -1763,6 +1780,7 @@
     el.revBox.title = `클릭: ${krw ? '달러' : '원화'}로 보기 · USD/KRW ${NF2.format(FXR.rate)} · ${fxSrcText()}`;
   }
   function repaintMoney() {
+    paintSports();
     document.querySelectorAll('.m[data-units]').forEach((n) => { const d = n.dataset.d; n.textContent = money(+n.dataset.units, d === 'a' ? undefined : +d); });
     paintRev();
     renderLedger(false);
@@ -2859,12 +2877,113 @@
     s.tag = s.tag || CAT[s.cat].ko;
     s.answerText = s.answerText || `${key}:${p.id}`;
     if (!T.self) {
-      // client work pays out per stage: 10% came as a deposit, the other 90% is split over the stages
-      s.rev = ((p.est * 0.9) / p.n) * rand(0.9, 1.1) + (s.upsell ? p.upsell : 0);
+      // Old saves can already have paid milestones. Only release the remainder.
+      const due = p.est * 0.9 + (p.auto ? p.upsell : 0);
+      s.rev = s.upsell ? p.upsell : key === 'deliver' ? Math.max(0, due - p.rev) : 0;
       s.src = s.upsell ? 'upsell' : 'milestone';
       s.note = s.upsell ? `${p.id} · 자동화 추가 계약 · ${p.client}` : `${p.id} · ${i + 1}/${p.n} ${s.tag}`;
     }
     return s;
+  }
+
+  const sportsDialog = $('#sportsDialog');
+  const sportsSummary = proj => '스포츠 결과 대기 ' + S.sports.pending.filter(r => r.project === proj.id).length + '건';
+  const sportScore = r => `${r.h} ${r.score.join(' : ')} ${r.a}`;
+  const sportLeg = r => `${r.lab[r.index]} · Book ${r.books[r.index]} @${r.odds[r.index].toFixed(2)}`;
+  function paintSports() {
+    const { pending, history } = S.sports;
+    const now = Date.now();
+    $('#sportsCount').textContent = pending.length;
+    $('#sportsOpen').classList.toggle('ready', pending[0]?.end <= now);
+    if (!sportsDialog.open) return;
+    const paid = $('#sportsPaid').getAttribute('aria-pressed') === 'true';
+    $('#sportsWaiting').textContent = '결과 대기 ' + pending.length;
+    $('#sportsPaid').textContent = '최근 정산 ' + history.length;
+    const list = $('#sportsList'), entries = paid ? history : pending;
+    const scroll = list.scrollTop;
+    list.replaceChildren();
+    if (!entries.length) list.textContent = paid ? '아직 정산된 경기가 없습니다.' : '결과를 기다리는 경기가 없습니다.';
+    for (const r of entries) {
+      const card = document.createElement('article');
+      const line = (tag, value) => {
+        const node = document.createElement(tag);
+        node.textContent = value;
+        card.append(node);
+      };
+      const status = paid ? '정산 완료' : now >= r.end ? '종료 · 정산 대기' : now >= r.start ? '경기 중' : '경기 전';
+      line('small', `${r.project} · ${r.league}`);
+      line('b', paid ? '+' + money(r.net) : status);
+      line('strong', paid ? sportScore(r) : r.h + ' vs ' + r.a);
+      line('span', `${ledgerTime(r.booked)} 체결 · ${money(r.total)} · ${ledgerTime(paid ? r.settled : r.end)} ${paid ? '정산' : now >= r.end ? '종료' : '종료 예정'}`);
+      line('div', paid ? `${sportLeg(r)} · 환급 ${money(r.payout)}` :
+        r.lab.map((label, i) => label + ' ' + r.odds[i].toFixed(2)).join('　'));
+      list.append(card);
+    }
+    list.scrollTop = scroll;
+  }
+  function sportsTab(paid) {
+    $('#sportsWaiting').setAttribute('aria-pressed', String(!paid));
+    $('#sportsPaid').setAttribute('aria-pressed', String(paid));
+    $('#sportsList').scrollTop = 0;
+    paintSports();
+  }
+  function openSports() {
+    sportsDialog.showModal();
+    sportsTab(!S.sports.pending.length && !!S.sports.history.length);
+  }
+  $('#sportsOpen').onclick = openSports;
+  $('#sportsClose').onclick = () => sportsDialog.close();
+  $('#sportsWaiting').onclick = () => sportsTab(false);
+  $('#sportsPaid').onclick = () => sportsTab(true);
+
+  async function settleSports() {
+    // Freeze the batch at the project boundary. Each successive row is a
+    // separate credit. Saving before yielding keeps reloads idempotent.
+    const cutoff = Date.now(), { pending } = S.sports;
+    const count = pending.filter(r => r.end <= cutoff).length;
+    if (!count) return;
+    await clearSolver();
+    el.taskIdx.textContent = 'PAYOUT';
+    setCat({ ko: '스포츠', c: SRC.surebet.c });
+    el.taskType.textContent = '이전 체결분 · 경기 결과 대조';
+    el.engine.textContent = '정산 원장';
+    el.timer.textContent = '';
+    el.problem.className = 'problem title';
+    await decodeFit(el.problem, `종료 경기 ${count}건 <span class="op">·</span> 일괄 정산`, { duration: 560 });
+    el.answer.className = 'answer money';
+    el.answer.innerHTML = '<span class="val"></span><span class="chip ok">누적 순손익</span>';
+    const total = $('.val', el.answer);
+    total.textContent = money(0);
+    await sleep(650);
+    let net = 0;
+    for (let i = 1; i <= count; i++) {
+      const r = Sports.settleNext(S.sports, cutoff);
+      if (!r) break;
+      const title = sportScore(r);
+      net += r.net;
+      credit(r.net);
+      ledgerAdd('surebet', r.project + ' · ' + title, r.net);
+      save();
+      paintSports();
+      const row = feedRow('sport-result', '<small></small><span></span><b></b>');
+      $('small', row).textContent = r.league;
+      $('span', row).textContent = title;
+      const amount = $('b', row);
+      amount.textContent = '+' + money(r.net);
+      el.seal.textContent = `${r.project} · ${sportLeg(r)} · ${ledgerTime(r.end)} 종료`;
+      el.settle.innerHTML = `<span class="lbl">NET</span> ${M(r.stakes[r.index])} × ${r.odds[r.index].toFixed(2)} − ${M(r.total)} = <span class="sv">+${M(r.net)}</span>`;
+      total.innerHTML = '+' + M(net);
+      total.animate([{opacity: 0.45, transform: 'translateY(5px)'}, {opacity: 1, transform: 'none'}], { duration: 260 });
+      el.bar.style.width = 100 * i / count + '%';
+      el.timer.textContent = pad(i) + ' / ' + pad(count);
+      log('rev', `${r.project} · ${title} · ${sportLeg(r)} · +${money(r.net)}`, 'gold');
+      paintRev();
+      showDelta(r.net);
+      fly(r.net, amount);
+      await sleep(clamp(5400 / count, 420, 1050));
+    }
+    el.taskType.textContent = `정산 완료 · 남은 경기 ${pending.length}건`;
+    await sleep(1900);
   }
 
   const pb = Powerball, pbDialog = $('#pbDialog'), pbStake = 10 / KRW_PER_UNIT;
@@ -3069,7 +3188,7 @@
     panel.className = 'calc-trace mono';
     panel.innerHTML = `<div class="calc-head"><i></i><span>계산 과정</span><b></b></div>
       <div class="calc-rows"></div>
-      <div class="calc-plot"><div><span>${parity ? '홀 사후확률' : '순수익률'}</span><strong></strong></div><canvas></canvas></div>
+      <div class="calc-plot"><div><span>${parity ? '홀 사후확률' : sports ? '예상 수익률' : '순수익률'}</span><strong></strong></div><canvas></canvas></div>
       ${sports ? '<div class="calc-scan"><em>동시 탐색</em><span></span></div>' : ''}`;
     el.steps.before(panel);
     const cv = $('canvas', panel), g = cv.getContext('2d');
@@ -3186,6 +3305,13 @@
     taskTiming = false;
 
     graph.finish(i, { key: prob.key, hash: res.hash, cat: prob.cat });
+    if (prob.ticket) {
+      const r = Sports.book(S.sports, proj.id, i, prob.ticket, Date.now());
+      el.settle.innerHTML = '<span class="lbl">OPEN</span><span></span>';
+      el.settle.lastElementChild.textContent = `${ledgerTime(r.end)} 종료 예정 · 경기 후 정산`;
+      log('market', `${r.project} · ${prob.note} 체결 · ${ledgerTime(r.end)} 종료 예정`, 'ok');
+      paintSports();
+    }
     if (prob.kind === 'oddeven') {
       el.settle.innerHTML = '<span class="lbl">POWERBALL</span><span class="sd"></span>';
       $('.sd', el.settle).textContent = prob.answer + ' · 상단 파워볼에서 확인';
@@ -3236,7 +3362,7 @@
     ] : [
       `고객 ${proj.client} · ${proj.cc} ${proj.city} · ${T.board}`,
       `“${proj.ko}” → ${proj.n}단계`,
-      `계약 ${M(proj.est, 2)} · 단계별 마일스톤 정산`,
+      `계약 ${M(proj.est, 2)} · 검수 및 납품 후 잔금 정산`,
       spawn,
       `작업 공간 /jobs/${proj.id.toLowerCase()} · 네트워크 시드 ${fmt(graph.size())} 노드`,
     ];
@@ -3254,7 +3380,7 @@
   function showSummary(proj, root, dur, bonus) {
     const T = JOBS[proj.tpl], nx = Qp[0], tot = proj.rev + bonus;
     const review = T.self
-      ? `스포츠 · 코인 정산 완료 · ${pbSummary(proj)}`
+      ? `${sportsSummary(proj)} · ${pbSummary(proj)}`
       : `“${pick(T.thanks)[0]}” <span class="dim">— ${proj.client} ★ 5.0</span>`;
     el.summary.innerHTML = `
       <div class="sum-in">
@@ -3266,7 +3392,7 @@
           <div><span>단계</span><b class="mono">${proj.n} / ${proj.n}</b></div>
           <div><span>소요 시간</span><b class="mono">${fmtDur(dur)}</b></div>
           <div><span>네트워크</span><b class="mono">${fmt(graph.size())} nodes</b></div>
-          <div class="g"><span>${T.self ? '운용 손익' : '프로젝트 수익'}</span><b class="mono sum-rev">${tot >= 0 ? '+' : '−'}${M(Math.abs(tot))}</b></div>
+          <div class="g"><span>${T.self ? '실현 손익' : '프로젝트 수익'}</span><b class="mono sum-rev">${tot >= 0 ? '+' : '−'}${M(Math.abs(tot))}</b></div>
         </div>
         <div class="sum-rv">${review}</div>
         ${nx ? `<div class="sum-next">다음 → 일감 탐색 · 대기 ${Qp.length}건</div>` : ''}
@@ -3286,6 +3412,7 @@
     const root = merkle(hashes.length ? hashes : ['0']), dur = Date.now() - proj.start;
     const bonus = T.self ? 0 : +(proj.est * rand(0.03, 0.1)).toFixed(2);
     log('done', `${proj.id} 완료 · ${proj.n}/${proj.n} · merkle ${root.slice(0, 16)}… · ${fmtDur(dur)}`, 'ok');
+    proj.closed = true;
     S.projectsDone++;
     save();
     markActiveComplete();
@@ -3439,14 +3566,14 @@
 
   async function runProject(proj, from = 0) {
     for (let i = from; i < proj.n; i++) await runTask(proj, i);
-    await completeProject(proj);
+    if (!proj.closed) await completeProject(proj);
   }
 
   async function boot() {
     // resume the saved queue, or open on a job that is already in flight
     const okProj = (p) => p && typeof p.id === 'string' && JOBS[p.tpl] && Array.isArray(p.plan) && p.plan.length === p.n && p.n > 0
       && p.done >= 0 && p.done <= p.n && p.ko && p.x && typeof p.rev === 'number' && typeof p.est === 'number';
-    let proj;
+    let proj, fresh = false;
     if (Array.isArray(S.queue) && S.queue.length >= 5 && S.queue.length <= 8 && S.queue.every(okProj) && okProj(S.active)) {
       for (const p of S.queue) {
         const current = p.plan.includes('scope') || p.plan.includes('spread');
@@ -3454,12 +3581,14 @@
       }
       proj = S.active;
     } else {
+      fresh = true;
       for (let i = 0; i < 6; i++) Qp.push(newProject());
       proj = newProject('treasury');
       proj.done = randInt(Math.floor(proj.n * 0.25), Math.floor(proj.n * 0.6));
       proj.start = Date.now() - proj.done * taskEma - randInt(5, 40) * 1000;
       for (let i = 0; i < proj.done; i++) {
         const result = buildStage(proj, i);
+        if (result.ticket) Sports.book(S.sports, proj.id, i, result.ticket, proj.start + (i + 1) * taskEma);
         proj.rev += result.rev;
       }
     }
@@ -3472,10 +3601,13 @@
     buildActive(false);
     graph.start(proj, proj.done);
     paintRoot();
+    paintSports();
     await sleep(500);
+    if (fresh && S.sports.pending[0]?.end <= Date.now()) await settleSports();
     for (;;) {
       try {
         await runProject(active, active.done);
+        await settleSports();
         await sourceProject();
         await introProject(startNext());
       } catch (err) {
@@ -3487,12 +3619,17 @@
   }
 
   /* =====================================================================
-   * clocks, revenue stream, ambient activity, sparkline
+   * clocks, ambient activity, sparkline
    * ===================================================================== */
   const DATE_FMT = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
   let lastSave = Date.now();
   function tick() {
     const now = new Date(), t = now.getTime();
+    if (S.rev.min !== Math.floor(t / 60000) || S.rev.day !== dayKey(t)) {
+      rollRev();
+      paintRev();
+      paintSports();
+    }
     el.clock.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
     el.date.textContent = DATE_FMT.format(now);
     const up = t - S.firstRun;
@@ -3508,23 +3645,6 @@
     bars.draw();
     if (t - lastSave > 15000) { lastSave = t; save(); }
   }
-
-  // background API-subscription income trickles in continuously
-  let lastRevT = performance.now(), streamAcc = 0, streamFrom = Date.now(), nextStreamRow = Date.now() + randInt(25, 45) * 1000;
-  setInterval(() => {
-    const t = performance.now(), dt = Math.min(5, (t - lastRevT) / 1000);
-    lastRevT = t;
-    const v = REV_STREAM * dt * growth() * rand(0.5, 1.5);
-    credit(v);
-    streamAcc += v;
-    if (Date.now() > nextStreamRow) {
-      ledgerAdd('stream', `${Math.round((Date.now() - streamFrom) / 1000)}s 집계 · ${fmt(randInt(40, 400))} req`, streamAcc);
-      streamAcc = 0;
-      streamFrom = Date.now();
-      nextStreamRow = Date.now() + randInt(30, 60) * 1000;
-    }
-    paintRev();
-  }, 200);
 
   setInterval(() => {
     if (taskTiming) el.timer.textContent = ((performance.now() - taskStart) / 1000).toFixed(1) + 's';
@@ -3645,10 +3765,11 @@
   const MONEY_SEL = '.rev, .s-total, .m, .lg-v, .qi-est, .ac-rev, #revHour';
   document.addEventListener('click', (e) => { if (e.target.closest(MONEY_SEL)) toggleCur(); });
   el.revBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCur(); } });
-  document.addEventListener('dblclick', (e) => { if (!pbDialog.open && !e.target.closest(MONEY_SEL)) toggleFull(); });
+  document.addEventListener('dblclick', (e) => { if (!$('dialog[open]') && !e.target.closest(MONEY_SEL)) toggleFull(); });
   document.addEventListener('keydown', (e) => {
-    if (pbDialog.open) return;
-    if (e.key.toLowerCase() === "p") openPB();
+    if ($('dialog[open]')) return;
+    if (e.key.toLowerCase() === 's') openSports();
+    else if (e.key.toLowerCase() === "p") openPB();
     else if (e.key === 'f' || e.key === 'F') toggleFull();
     else if (e.key === 'c' || e.key === 'C') toggleCur();
   });
