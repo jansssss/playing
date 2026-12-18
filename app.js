@@ -23,15 +23,13 @@
     return '$' + NF.format(i) + '.' + String(Math.min(f, 10 ** d - 1)).padStart(d, '0');
   };
   // Preserve the existing simulation units, including saved balances and active contracts.
-  const BASE_DAY_KRW = 30000, UNITS_PER_DAY = 13500;
-  const KRW_PER_UNIT = BASE_DAY_KRW / UNITS_PER_DAY;
+  const KRW_PER_UNIT = 30000 / 13500;
   const FXR = { cur: 'USD', rate: 1353.5 };
   // Each exchange holds a $5,000 reserve. Coin arbitrage trades the full
   // reserve. Powerball picks are funded from today’s earnings.
   const RESERVE_USD = 5000, PB_STAKE_USD = 10;
   const usdUnits = (v) => v * FXR.rate / KRW_PER_UNIT;
-  // Client work is priced at ₩8,000 per budget point. After fees, AI API and
-  // tooling costs and the 5% negotiation discount it still nets ₩50,000.
+  // Keep historical quote conversion and the client minimum for saved contracts.
   const CLIENT_KRW_PER_POINT = 8000, CLIENT_MIN_NET_KRW = 50000;
   const krwUnits = (w) => w / KRW_PER_UNIT;
   const dAuto = (v) => (Math.abs(v) < 1 ? 4 : 2);
@@ -1124,6 +1122,7 @@
     stream: { ko: 'API 구독', c: '#67e8f9' },
     bonus: { ko: '완료 보너스', c: '#fde68a' },
     offline: { ko: '오프라인 정산', c: '#cbd5e1' },
+    api: { ko: 'API 비용', c: '#fb929e' },
     milestone: { ko: '마일스톤', c: '#86efac' },
     deposit: { ko: '선금 입금', c: '#f0abfc' },
     upsell: { ko: '추가 계약', c: '#c084fc' },
@@ -1483,6 +1482,7 @@
     { id: 'gemini', name: 'Gemini', short: 'Gemini', c1: '#6f9bff' },
   ];
   const GLYPH = {
+    api: '<svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     gpt: '<svg viewBox="0 0 24 24"><path d="M12 3.2l7.6 4.4v8.8L12 20.8l-7.6-4.4V7.6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.7" fill="currentColor"/></svg>',
     claude: '<svg viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6L6 18"/></g></svg>',
     gemini: '<svg viewBox="0 0 24 24"><path d="M12 2.5c.7 5 3.8 8.4 9.5 9.5-5.7 1.1-8.8 4.5-9.5 9.5-.7-5-3.8-8.4-9.5-9.5 5.7-1.1 8.8-4.5 9.5-9.5z" fill="currentColor"/></svg>',
@@ -1493,21 +1493,10 @@
    * ===================================================================== */
   const LS_KEY = 'awm.state.v2', LS_OLD = 'awm.state.v1';
   const AVG_PROJECT_MS = 930000;
-  const WEEK = 7 * 86400000, REV_MS = UNITS_PER_DAY / 86400000;
-  const tier = (t) => clamp(Math.floor((t - S.rev.growthStart) / WEEK), 0, 10);
-  const growth = (t = Date.now()) => 1 + tier(t) * 0.05;
-  function accrued(from, to) {
-    let sum = 0;
-    while (from < to) {
-      const end = tier(from) === 10 ? to : Math.min(to, S.rev.growthStart + (tier(from) + 1) * WEEK);
-      sum += (end - from) * REV_MS * growth(from);
-      from = end;
-    }
-    return sum;
-  }
+  const simulationDay = () => usdUnits(Operations.target(dayKey()));
   const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const sinceMidnight = (t = Date.now()) => { const d = new Date(t); return t - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
-  const fakeHist = (factor = 1) => Array.from({ length: 60 }, () => (factor * UNITS_PER_DAY / 1440) * rand(0.35, 1.5) * (Math.random() < 0.12 ? rand(1.5, 2.6) : 1));
+  const fakeHist = () => Array.from({ length: 60 }, () => simulationDay() / 1440 * rand(0.35, 1.65));
   const rowId = () => 'L' + Date.now().toString(36) + randHex(4);
   const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const ledgerTime = t => dayKey(t) === dayKey() ? hm(t) : dayKey(t).slice(5) + ' ' + hm(t);
@@ -1519,20 +1508,17 @@
       const p = makeKind(pick(['spread', 'arb', 'basis', 'basis', 'product', 'product']), 1.1);
       const row = { src: p.src, d: p.note, v: p.rev };
       out.push({ id: rowId() + i, ...row, t });
-      t -= randInt(35, 75) * 1000;
+      t -= randInt(45, 180) * 60000;
     }
     return out;
   }
 
-  /* AI usage limits: each engine works inside a 5-hour window. Hitting the cap pauses it until that
-   * window ends (ws + 5h) and the next window starts right away. One engine always keeps running:
-   * while the other two wait, the last one throttles at 99% instead of stopping. */
+  // All three engines can pause at the same time. Only then does API usage begin.
   const HOUR = 3600000, WIN = 5 * HOUR;
   function newWindow(st, start) {
     st.ws = start;
     st.hit = start + WIN * rand(0.32, 0.78);
     st.waitUntil = 0;
-    st.capped = 0;
   }
   function freshEngines(prev) {
     const now = Date.now(), tok = (id, a, b) => (prev && prev[id] && prev[id].tokens > 0 ? prev[id].tokens : randInt(a, b));
@@ -1546,10 +1532,9 @@
   }
   const usageOf = (st, now = Date.now()) => {
     if (st.waitUntil > now) return 100;
-    if (st.capped) return Math.min(99.9, 99 + ((now - st.capped) / (45 * 60000)) * 0.9);
     return clamp((100 * (now - st.ws)) / Math.max(60000, st.hit - st.ws), 0, 99.9);
   };
-  // advance every engine's window to `now`; emit(engine, event) on limit / reset / roll / cap
+  // Advance every engine's window to now.
   function evolveEngines(now, emit = () => {}) {
     for (const e of ENG) {
       const st = S.engines[e.id];
@@ -1563,15 +1548,11 @@
         }
         const end = st.ws + WIN;
         if (now >= end) {
-          const was = st.capped;
           newWindow(st, now - end < WIN ? end : now - rand(0.05, 0.6) * WIN);
-          if (now - end < 60000) emit(e, was ? 'reset' : 'roll');
+          if (now - end < 60000) emit(e, 'roll');
           continue;
         }
         if (now >= st.hit) {
-          const others = ENG.filter((o) => o.id !== e.id && S.engines[o.id].waitUntil > now).length;
-          if (others >= 2) { if (!st.capped) { st.capped = now; emit(e, 'cap'); } break; }
-          st.capped = 0;
           st.waitUntil = end;
           st.queue = Math.min(14, st.queue + randInt(1, 3));
           emit(e, 'limit');
@@ -1594,8 +1575,8 @@
       engines: freshEngines(keep ? old.engines : null), queue: null, active: null,
       cur: 'KRW', fx: null,
       rev: {
-        total: (now - firstRun) * REV_MS * rand(0.8, 0.9),
-        today: sinceMidnight(now) * REV_MS * rand(0.92, 1.06),
+        total: (now - firstRun) / 86400000 * simulationDay() * rand(0.96, 1.03),
+        today: usdUnits(Operations.pace(sinceMidnight(now), Operations.target(dayKey(now)))) * rand(0.95, 1.02),
         day: dayKey(now), hist: fakeHist(), min: Math.floor(now / 60000),
       },
       ledger: fakeLedger(now, seq),
@@ -1608,7 +1589,7 @@
     try { localStorage.removeItem(LS_OLD); } catch { /* ignore */ }
   }
   if (!ENG.every((e) => S.engines[e.id] && S.engines[e.id].ws > 0)) S.engines = freshEngines(S.engines);
-  if (!Number.isFinite(S.rev.growthStart)) S.rev.growthStart = Date.now();
+  S.api ||= {};
   if (S.cur !== 'KRW') S.cur = 'USD';
   S.sports ||= { pending: [], history: [] };
   if (S.pbProvider !== 'named-5m') {
@@ -1631,19 +1612,20 @@
     const now = Date.now(), gap = now - (S.savedAt || now);
     if (gap > 10 * 60000) {
       const k = Math.floor((gap / AVG_PROJECT_MS) * rand(0.9, 1.1));
-      const factor = rand(0.97, 1.03);
-      const earned = accrued(now - gap, now) * factor;
+      const sameDay = S.rev.day === dayKey(now);
+      const missed = Operations.offline(gap, sinceMidnight(now), S.rev.today / usdUnits(1), Operations.pendingSports(S.sports.pending), dayKey(now), S.rev.day);
+      const earned = usdUnits(missed.total);
       S.projectsDone += k;
       S.tasksDone += k * 12;
       S.seq += k;
       S.queue = null;
       S.active = null;
       S.rev.total += earned;
-      if (S.rev.day === dayKey(now)) S.rev.today += earned;
-      else { S.rev.today = accrued(now - sinceMidnight(now), now) * factor; S.rev.day = dayKey(now); }
-      S.rev.hist = fakeHist(growth(now));
+      S.rev.today = (sameDay ? S.rev.today : 0) + usdUnits(missed.today);
+      S.rev.day = dayKey(now);
+      S.rev.hist = fakeHist();
       S.rev.min = Math.floor(now / 60000);
-      S.ledger.unshift({ id: rowId(), src: 'offline', d: `${fmtDur(gap)} · ${fmt(k)} projects`, v: earned, t: now });
+      if (earned > 0) S.ledger.unshift({ id: rowId(), src: 'offline', d: `${fmtDur(gap)} · ${fmt(k)} projects`, v: earned, t: now });
       S.ledger = S.ledger.slice(0, 14);
       for (const id in S.engines) S.engines[id].tokens += Math.floor(k * rand(3000, 9000));
     }
@@ -1936,12 +1918,13 @@
    * engines / usage meters (one line, ring gauges)
    * ===================================================================== */
   let currentEngine = null;
+  const apiEngine = { id: 'api', name: 'API', c1: '#7dd3fc' };
   const isWaiting = (id) => S.engines[id].waitUntil > Date.now();
   const running = () => ENG.filter((e) => !isWaiting(e.id));
-  const pickEngine = () => { const r = running(); return pick(r.length ? r : ENG); };
+  const pickEngine = () => { const r = running(); return r.length ? pick(r) : apiEngine; };
 
   el.usage.innerHTML = ENG.map((e) => `
-    <div class="ue" data-id="${e.id}" style="--c1:${e.c1}">
+    <div class="ue" data-id="${e.id}" role="group" aria-label="${e.name}" style="--c1:${e.c1}">
       <div class="ring">
         <svg class="rg" viewBox="0 0 36 36"><circle class="trk" cx="18" cy="18" r="15.9155"/><circle class="arc" cx="18" cy="18" r="15.9155" pathLength="100"/></svg>
         <span class="gl">${GLYPH[e.id]}</span>
@@ -1952,6 +1935,15 @@
       </div>
     </div>`).join('') +
     `<div class="usys mono"><span>window <b>5h</b></span><span>worker <b id="uWorkers">12/12</b></span><span>p50 <b id="uLat">42ms</b></span></div>`;
+  const apiCard = document.createElement('div');
+  apiCard.className = 'ue api-meter';
+  apiCard.style.setProperty('--c1', apiEngine.c1);
+  apiCard.hidden = true;
+  apiCard.innerHTML = `<div class="ring"><span class="gl">${GLYPH.api}</span></div>
+    <div class="ue-tx"><span class="ue-top"><span class="ue-name">API</span><b class="ue-pct mono"></b></span>
+    <span class="ue-bot"><span class="ue-st">사용 중</span></span></div>`;
+  $('.usys', el.usage).before(apiCard);
+  const apiAmount = $('.ue-pct', apiCard);
   const narrow = matchMedia('(max-width: 1023px)');
   const ucards = Object.fromEntries(ENG.map((e) => {
     const c = el.usage.querySelector(`[data-id="${e.id}"]`);
@@ -1962,12 +1954,11 @@
     for (const e of ENG) {
       const st = S.engines[e.id], u = ucards[e.id], wait = st.waitUntil > now, use = usageOf(st, now);
       u.c.classList.toggle('waiting', wait);
-      u.c.classList.toggle('capped', !wait && !!st.capped);
       u.c.classList.toggle('active', currentEngine === e.id && !wait);
       u.name.textContent = small ? e.short : e.name;
       u.pct.textContent = Math.floor(use) + '%';
       u.arc.style.strokeDasharray = wait ? '100 0' : `${use.toFixed(2)} 100`;
-      u.st.textContent = wait ? '대기' : st.capped ? '한도 임박' : currentEngine === e.id ? '연산 중' : '실행 중';
+      u.st.textContent = wait ? '대기' : currentEngine === e.id ? '연산 중' : '실행 중';
       u.r.textContent = wait
         ? (narrow.matches ? fmtShort(st.waitUntil - now) : wide ? `${hm(st.waitUntil)} 해제 · ${fmtClock(st.waitUntil - now)}` : `해제까지 ${fmtClock(st.waitUntil - now)}`)
         : `${fmtTok(st.tokens)} tok`;
@@ -1975,18 +1966,50 @@
         + (wait ? ` · 한도 도달 ${hm(st.hit)} → ${hm(st.waitUntil)} 해제` : ` · 사용량 ${use.toFixed(1)}%`);
     }
   }
+  function updateApi(now) {
+    const { enabled, charge } = Operations.meter(S.api, dayKey(now), now,
+      ENG.map(e => S.engines[e.id]), S.rev.today / usdUnits(1));
+    if (el.usage.classList.contains('api-on') !== enabled) {
+      apiCard.hidden = !enabled;
+      el.usage.classList.toggle('api-on', enabled);
+      log('agent', enabled ? '3개 모델 한도 도달 · API 사용 시작' : '사용 한도 갱신 · API 사용 종료', 'ok');
+    }
+    if (currentEngine && (currentEngine === 'api' ? !enabled : isWaiting(currentEngine))) {
+      const next = pickEngine();
+      currentEngine = next.id;
+      el.engine.innerHTML = `<span class="e-dot" style="--c:${next.c1}"></span>${next.name}`;
+    }
+    if (!enabled) return;
+    if (charge) {
+      const cost = usdUnits(charge / 100);
+      credit(-cost);
+      // Merge adjacent charges so the ledger keeps the other transactions visible.
+      const last = S.ledger[0];
+      if (last?.src === 'api' && dayKey(last.t) === S.api.day) {
+        last.v -= cost;
+        last.usdDelta = (Math.round(last.usdDelta * 100) - charge) / 100;
+        last.t = now;
+        renderLedger(false);
+      } else ledgerAdd('api', '사용 한도 초과 · 추가 연산', -cost, -charge / 100);
+      paintRev();
+      showDelta(-cost);
+      save();
+    }
+    apiAmount.textContent = usd(S.api.cents / 100, 2);
+    apiCard.title = '오늘 API 사용 비용 ' + apiAmount.textContent + ' · 15초 단위 집계';
+  }
   // every task on an engine brings its 5-hour cap a little closer
   function consume(id) {
+    if (id === 'api') return;
     const st = S.engines[id];
     st.tokens += randInt(1800, 9400);
-    if (!st.waitUntil && !st.capped) st.hit = Math.max(Date.now() + 30000, st.hit - randInt(4, 16) * 1000);
+    if (!st.waitUntil) st.hit = Math.max(Date.now() + 30000, st.hit - randInt(4, 16) * 1000);
   }
   function engineEvent(e, ev) {
     const st = S.engines[e.id], now = Date.now();
     if (ev === 'limit') log(e.id, `사용 한도 도달 · 5시간 윈도우 · ${hm(st.waitUntil)} 해제 (${fmtClock(st.waitUntil - now)} 후) · 대기열 ${st.queue}건 보류`, 'warn');
     else if (ev === 'reset') log(e.id, `5시간 윈도우 갱신 · 사용량 0% · 대기열 ${st.queue}건 처리 재개`, 'ok');
     else if (ev === 'roll') log(e.id, '5시간 윈도우 갱신 · 한도 여유 · 사용량 0%', 'ok');
-    else if (ev === 'cap') log(e.id, '한도 임박 · 다른 엔진이 대기 중이라 속도 조절 운용', 'warn');
     save();
   }
 
@@ -2041,11 +2064,13 @@
   // Client jobs are rare. Searching the boards takes most of the day, so take
   // at most one a day: each sourcing round finds one with a small chance.
   const CLIENT_CHANCE = 0.04;
-  const wantClient = () => S.clientDay !== dayKey() && Math.random() < CLIENT_CHANCE;
+  const wantClient = () => S.clientDay !== dayKey() && sinceMidnight() < 10 * HOUR &&
+    S.rev.today / usdUnits(1) + Operations.pendingSports(S.sports.pending) < 40 &&
+    !Qp.some(p => !JOBS[p.tpl].self) && Math.random() < CLIENT_CHANCE;
   // Costs come off the delivery balance: platform 10%, payment and FX 2%,
-  // AI API tokens for every stage, and tooling such as OCR, proxies and servers.
+  // and tooling. API overage is billed separately at the time of use.
   const CLIENT_FEE = 0.12;
-  const clientCost = (p) => ({ api: krwUnits(p.n * rand(600, 1400)), work: krwUnits(rand(3000, 9000)) });
+  const clientCost = () => ({ api: 0, work: krwUnits(rand(3000, 9000)) });
   // The smallest contract that still nets ₩50,000, given the share kept after fees.
   const clientFloor = (p, kept = 1 - CLIENT_FEE) => (krwUnits(CLIENT_MIN_NET_KRW) + p.cost.api + p.cost.work) / kept;
   function clientCosts(p) {
@@ -2060,19 +2085,15 @@
     p.city = T.city || '';
     T.init(p);
     p.auto = !!T.auto && Math.random() < T.auto;
-    // Client assignments now include several review passes.
-    const rate = growth() * krwUnits(CLIENT_KRW_PER_POINT);
-    // Self runs on $5,000: 2 cross-venue trades near 0.30%, 1 triangle near 0.10%,
-    // 2 spot+futures near 0.30% and 2 product gaps near 0.20%, about $85.
-    p.est = T.self ? usdUnits(rand(72, 98)) : +(rand(...T.budget) * rate).toFixed(2);
-    p.upsell = p.auto ? +(rand(...T.upsell) * rate).toFixed(2) : 0;
+    p.est = T.self ? simulationDay() * AVG_PROJECT_MS / 86400000 : 0;
+    p.upsell = p.auto ? usdUnits(rand(3, 6)) : 0;
     p.ko = T.ko(p);
     p.plan = T.plan(p);
     extendPlan(p);
     if (!T.self) {
       p.cost = clientCost(p);
       // Leave room for the 5% negotiation discount.
-      p.est = +Math.max(p.est, clientFloor(p) / 0.95).toFixed(2);
+      p.est = +(clientFloor(p) / 0.95 + usdUnits(rand(0, 4))).toFixed(2);
       S.clientDay = dayKey();
     }
     return p;
@@ -2985,6 +3006,25 @@
   }
 
   /* ---------- one stage of a job ---------- */
+  // Preserve the quote analysis and chart on a pass, but never show a fill
+  // or create an unsettled ticket unless this opportunity was actually taken.
+  function reviewMarket(s) {
+    const sports = !!s.ticket;
+    const expected = sports ? Operations.pendingSports([s.ticket]) : s.rev / usdUnits(1);
+    const pending = Operations.pendingSports(S.sports.pending);
+    if (expected > 0 && Operations.canEnter(sinceMidnight(), S.rev.today / usdUnits(1), pending, expected, Operations.target(dayKey()))) return s;
+    const checks = sports ? ['양쪽 배당 변동 확인', '경기 시작 전 재검토', '배당 기록 보관'] :
+      ['체결 가능 수량 재확인', '호가 변동 추적', '다음 호가 갱신 대기'];
+    s.steps = [...s.steps.slice(0, sports ? 4 : 2), ...checks,
+      `예상 차익 ${dollarMarkup(expected)} · 신규 주문 보류`];
+    s.answer = '시장 관찰 중';
+    s.answerText = 'watch:' + s.answerText;
+    s.ansCls = 'title';
+    s.chip = '미체결';
+    s.rev = 0;
+    delete s.ticket;
+    return s;
+  }
   function buildStage(p, i) {
     const T = JOBS[p.tpl], key = p.plan[i];
     let s;
@@ -2993,7 +3033,10 @@
     else if (key === 'auto') s = autoStage(p, T);
     else if (['scope', 'pilot', 'exception', 'revise', 'signoff', 'liquidity', 'balance'].includes(key)) s = reviewPhase(p, key);
     else if (T.st && T.st[key]) s = T.st[key](p);
-    else s = makeKind(key, T.self ? 1.1 * growth() : 1);
+    else {
+      s = makeKind(key);
+      if (T.self) reviewMarket(s);
+    }
     s.tag = s.tag || CAT[s.cat].ko;
     s.answerText = s.answerText || `${key}:${p.id}`;
     if (!T.self) {
@@ -3010,7 +3053,7 @@
         s.rev = Math.max(0, balance - spent);
         s.note = `${p.id} · 납품 잔금 · 비용 차감 후`;
         s.steps = [...s.steps,
-          `비용 · 수수료 ${M(costs[0][1] + costs[1][1], 2)} (플랫폼 10% · 결제·환전 2%) · AI API ${M(p.cost.api, 2)} · 작업 도구 ${M(p.cost.work, 2)}`,
+          `비용 · 수수료 ${M(costs[0][1] + costs[1][1], 2)} (플랫폼 10% · 결제·환전 2%) · 작업 도구 ${M(p.cost.work, 2)}` + (p.cost.api ? ` · 기존 API 비용 ${M(p.cost.api, 2)}` : ''),
           `잔금 ${M(balance, 2)} − 비용 ${M(spent, 2)} = 순 입금 ${M(s.rev, 2)}`];
       }
     }
@@ -3132,19 +3175,24 @@
   let pbRecent = [], checkingPB = false, nextPBCheck = 0;
   function pbSummary(proj) {
     const ref = proj.x.pbPicks?.[proj.plan.indexOf('oddeven')];
-    if (ref === 'skip') return '파워볼 베팅 보류 · ' + pbMinText;
+    if (ref === 'skip') return '파워볼 베팅 보류 · ' + (proj.x.pbReason || pbMinText);
     const r = S.pb.find(r => pb.key(r) === ref);
     return r ? `N파워볼 ${r.daily}회 · ${pb.parity(r.side)} 예측 · ${pbLabel(r)}` : '파워볼 예측 없음';
   }
   function powerballStage(proj, i) {
     const ref = proj.x.pbPicks ||= {};
     let entry = S.pb.find(r => pb.key(r) === ref[i]);
-    if (!entry && (ref[i] === 'skip' || !pbAllowed())) {
+    const last = S.pb.at(-1);
+    const reason = ref[i] === 'skip' ? proj.x.pbReason || pbMinText :
+      !pbAllowed() ? pbMinText : last && Date.now() - last.made < 4 * HOUR ? '자동 참여 간격 4시간' :
+      S.rev.today >= simulationDay() ? '오늘 자동 참여 종료' : '';
+    if (!entry && reason) {
       // Keep the decision across reloads so a later credit cannot flip it.
       ref[i] = 'skip';
+      proj.x.pbReason = reason;
       save();
-      return { ...makeKind('oddeven'), tag: 'N파워볼', trace: null, skip: true,
-        expr: `홀짝 베팅 보류 <span class="op">·</span> ${pbMinText}`,
+      return { ...makeKind('oddeven'), tag: 'N파워볼', trace: null, skip: reason,
+        expr: `홀짝 베팅 보류 <span class="op">·</span> ${reason}`,
         steps: [
           `오늘 수익 ${M(S.rev.today)} · 기준 $${PB_STAKE_USD}`,
           `오늘 수익이 $${PB_STAKE_USD} 이상일 때만 1회 $${PB_STAKE_USD}를 베팅합니다`,
@@ -3198,7 +3246,7 @@
     $('#pbPredict').disabled = reserved || !allowed;
     $('#pbPredict').textContent = reserved ? `${next.time} · 예측 저장됨` : allowed ? `${next.time} · 다음 회차 예측 저장` : `베팅 보류 · ${pbMinText}`;
     const last = pending.at(-1);
-    $('#pbNext').textContent = last ? `${pbTime(last)} · ${pb.parity(last.side)} 예측` : `운용 중 홀짝 단계에서 오늘 수익이 $${PB_STAKE_USD} 이상이면 다음 추첨 예측을 자동 저장합니다.`;
+    $('#pbNext').textContent = last ? `${pbTime(last)} · ${pb.parity(last.side)} 예측` : '자동 참여는 최소 4시간 간격이며 일일 목표에 도달하면 중지합니다.';
     $('#pbRefresh').disabled = checkingPB;
     $('#pbRefresh').textContent = checkingPB ? '확인 중…' : '지금 조회';
     const history = $('#pbHistory');
@@ -3498,8 +3546,8 @@
     }
     if (prob.kind === 'oddeven') {
       el.settle.innerHTML = '<span class="lbl">POWERBALL</span><span class="sd"></span>';
-      $('.sd', el.settle).textContent = prob.skip ? `베팅 보류 · ${pbMinText}` : prob.answer + ' · 상단 파워볼에서 확인';
-      if (prob.skip) log('market', `${proj.id} · 파워볼 홀짝 보류 · ${pbMinText}`, 'warn');
+      $('.sd', el.settle).textContent = prob.skip ? `베팅 보류 · ${prob.skip}` : prob.answer + ' · 상단 파워볼에서 확인';
+      if (prob.skip) log('market', `${proj.id} · 파워볼 홀짝 보류 · ${prob.skip}`, 'warn');
     }
     if (prob.rev > 0) {
       graph.payout(i);
@@ -3516,7 +3564,7 @@
     proj.done = i + 1;
     proj.rev += prob.rev || 0;
     S.tasksDone++;
-    consume(eng.id);
+    consume(currentEngine || eng.id);
     taskEma = taskEma * 0.75 + (performance.now() - t0 + 1400) * 0.25;
     updateActive();
     renderUsage();
@@ -3538,7 +3586,7 @@
     el.problem.className = 'problem title';
     await decodeFit(el.problem, proj.name, { duration: 700 });
     const r = running();
-    const spawn = `에이전트 스폰 · ${(r.length ? r : ENG).map((e) => `${e.name} ×${randInt(3, 7)}`).join(' · ')}`;
+    const spawn = `에이전트 스폰 · ${(r.length ? r : [apiEngine]).map((e) => `${e.name} ×${randInt(3, 7)}`).join(' · ')}`;
     const lines = T.self ? [
       `자체 운용 · ${proj.ko}`,
       `운용 자금 ${M(proj.x.bank, 2)} · 손실 한도 2% · 레버리지 없음`,
@@ -3770,7 +3818,7 @@
       // Saves from before the $5,000 reserves carry small funds and estimates.
       for (const p of [S.active, ...S.queue].filter(p => JOBS[p.tpl].self)) {
         if (!(p.x.bank >= usdUnits(RESERVE_USD))) p.x.bank = usdUnits(RESERVE_USD * 2);
-        if (!p.done && p.est < usdUnits(20)) p.est = usdUnits(rand(72, 98));
+        if (!p.done) p.est = simulationDay() * AVG_PROJECT_MS / 86400000;
       }
       // Old client prices used 7 units per budget point and had no costs. Their
       // deposits were paid at the old price, so only 90% less 12% fees remains.
@@ -3793,11 +3841,7 @@
       proj = newProject('treasury');
       proj.done = randInt(Math.floor(proj.n * 0.25), Math.floor(proj.n * 0.6));
       proj.start = Date.now() - proj.done * taskEma - randInt(5, 40) * 1000;
-      for (let i = 0; i < proj.done; i++) {
-        const result = buildStage(proj, i);
-        if (result.ticket) Sports.book(S.sports, proj.id, i, result.ticket, proj.start + (i + 1) * taskEma);
-        proj.rev += result.rev;
-      }
+      // The initial and offline balances already cover stages before this one.
     }
     S.queue = Qp;
     active = S.active = proj;
@@ -3842,6 +3886,7 @@
     const up = t - S.firstRun;
     el.uptime.textContent = `${Math.floor(up / 86400000)}일 ${fmtClock(up % 86400000)}`;
     evolveEngines(t, engineEvent);
+    updateApi(t);
     for (const e of ENG) {
       const st = S.engines[e.id];
       if (Math.random() < 0.06) st.queue = clamp(st.queue + (isWaiting(e.id) ? pick([0, 1]) : pick([-1, 1])), 1, 14);
