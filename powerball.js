@@ -79,7 +79,7 @@ const Powerball = (() => {
         continue;
       }
       const hit = r.side === actual.ball % 2;
-      changes.push({ entry: r, ball: actual.ball, round: actual.round, hit, delta: hit ? r.stake * 0.96 : -r.stake });
+      changes.push({ entry: r, ball: actual.ball, round: actual.round, hit, delta: hit ? r.stake * 0.8 : -r.stake });
     }
     return changes;
   }

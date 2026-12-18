@@ -27,8 +27,8 @@
   const KRW_PER_UNIT = BASE_DAY_KRW / UNITS_PER_DAY;
   const FXR = { cur: 'USD', rate: 1353.5 };
   // Each exchange holds a $5,000 reserve. Coin arbitrage trades the full
-  // reserve. A Powerball pick costs ₩10,000 and needs ₩10,000 earned today.
-  const RESERVE_USD = 5000, PB_STAKE_KRW = 10000, PB_MIN_TODAY_KRW = 10000;
+  // reserve. Powerball picks are funded from today’s earnings.
+  const RESERVE_USD = 5000, PB_STAKE_USD = 10;
   const usdUnits = (v) => v * FXR.rate / KRW_PER_UNIT;
   // Client work is priced at ₩8,000 per budget point. After fees, AI API and
   // tooling costs and the 5% negotiation discount it still nets ₩50,000.
@@ -43,6 +43,11 @@
     return (v < 0 ? '−' : '') + usd(dollars, precision);
   };
   const M = (v, d) => `<span class="m" data-units="${v}" data-d="${d ?? 'a'}">${money(v, d)}</span>`;
+  const dollarMarkup = dollars => `<span class="m" data-usd="${dollars}">${money(usdUnits(dollars))}</span>`;
+  // The balance uses the rate at posting. Keep the original dollar amount
+  // alongside it so a subsequent FX refresh cannot change a historical bet.
+  const postedMoney = (units, dollars) =>
+    money(FXR.cur === 'USD' && Number.isFinite(dollars) ? usdUnits(dollars) : units);
   const SUPS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
   const SUBS = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
   const sup = (s) => String(s).replace(/\d/g, (c) => SUPS[c]);
@@ -926,7 +931,7 @@
     },
 
     // 양방 (sure bet): books disagree enough that backing every outcome locks in a profit
-    surebet(scale = 1) {
+    surebet() {
       const { sport, league, h, a, three } = nextFixture();
       const lab = three ? ['홈 승', '무', '원정 승'] : ['홈 승', '원정 승'];
       const target = rand(0.962, 0.99);
@@ -936,10 +941,10 @@
       let S = odds.reduce((x, o) => x + 1 / o, 0);
       while (S > 0.993) { for (let k = 0; k < odds.length; k++) odds[k] = Math.round(odds[k] * 100 + 1) / 100; S = odds.reduce((x, o) => x + 1 / o, 0); }
       const books = shuffle(['A', 'B', 'C', 'D', 'E']).slice(0, odds.length);
-      const T = rand(600, 1060) * scale, stakes = odds.map((o) => T / o / S);
+      const price = Sports.price(odds);
       return {
         key: 'SUREBET', ko: `${sport} · ${league}`, en: '양방 주문',
-        ticket: { sport, league, h, a, lab, odds, books, stakes, total: T },
+        ticket: { sport, league, h, a, lab, odds, books, ...price },
         trace: { odds, books, lab },
         cls: 'title',
         expr: `${h} <span class="op">vs</span> ${a}`,
@@ -948,11 +953,11 @@
           `${sport} · ${league} · ${lab.join('/')} 시장`,
           odds.map((o, k) => `${lab[k]} @${o.toFixed(2)} (Book ${books[k]})`).join(' · '),
           `내재확률 ${odds.map((o) => `1/${o.toFixed(2)}`).join(' + ')} = ${S.toFixed(4)} &lt; 1`,
-          `배분식 xᵢ = T / (oᵢ × Σ) · 총 ${M(T)}`,
-          stakes.map((v, k) => `${books[k]} ${M(v)} × ${odds[k].toFixed(2)}`).join(' · '),
+          `배분식 xᵢ = T / (oᵢ × Σ) · 총 ${dollarMarkup(price.total)}`,
+          price.stakes.map((v, k) => `${books[k]} ${dollarMarkup(v)} × ${odds[k].toFixed(2)}`).join(' · '),
           `주문 ${odds.length}건 접수 · 전액 배분 확인 · ${randInt(60, 240)}ms ✓`,
         ],
-        answer: `주문 ${M(T)} <span class="approx">경기 결과 대기</span>`, ansCls: 'title', answerText: [league, h, a, ...odds].join('/'),
+        answer: `주문 ${dollarMarkup(price.total)} <span class="approx">경기 결과 대기</span>`, ansCls: 'title', answerText: [league, h, a, ...odds].join('/'),
         cand: () => `${pick([h, a])} @${rand(1.5, 3.6).toFixed(2)} · ∑ ${rand(0.985, 1.04).toFixed(4)}`, candLabel: '오즈 스캔',
         chip: '✓ 체결 완료',
         src: 'surebet', rev: 0, note: `${h} vs ${a}`,
@@ -1428,7 +1433,7 @@
           key: 'RISK', tag: '운용', ko: '운용 점검', en: 'risk limits · allocation', cat: 'market',
           expr: `자체 자금 ${M(p.x.bank, 2)} <span class="op">·</span> 손실 한도 2%`,
           feed: [{ t: 'think', text: '경기별 배당과 거래소 양쪽 호가를 비교할게요.' }, { t: 'think', text: '체결 비용을 빼고도 차익이 남는지 먼저 확인합니다.' }],
-          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 현물·선물 · 상품 괴리 · 파워볼 홀짝', `코인 준비금 · 거래소 A·B 각 $${NF.format(RESERVE_USD)} · 레버리지 없음`, `파워볼 · 오늘 수익 ₩${NF.format(PB_MIN_TODAY_KRW)} 이상일 때만 1회 ₩${NF.format(PB_STAKE_KRW)}`, `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
+          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 현물·선물 · 상품 괴리 · 파워볼 홀짝', `코인 준비금 · 거래소 A·B 각 $${NF.format(RESERVE_USD)} · 레버리지 없음`, `파워볼 · 오늘 수익 $${PB_STAKE_USD} 이상일 때만 1회 $${PB_STAKE_USD}`, `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
           answer: '운용 시작', answerText: `risk:${p.id}`, chip: '✓ 한도 설정', rev: 0,
         }),
         pnl: (p) => stage({
@@ -1614,10 +1619,10 @@
     delete S.oe;
     S.ledger = S.ledger.filter(row => row.src !== 'oddeven');
   }
-  // Picks saved before the ₩10,000 stake still carry ₩10. Raise the ones that
-  // have not settled yet; settled picks keep the amount they paid out.
+  // Reprice only open orders. Preserve all posted amounts and prior balances.
+  Sports.upgradePending(S.sports);
   if (Array.isArray(S.pb)) {
-    for (const r of S.pb) if (r.ball == null && r.stake < PB_STAKE_KRW / KRW_PER_UNIT) r.stake = PB_STAKE_KRW / KRW_PER_UNIT;
+    for (const r of S.pb) if (r.ball == null) r.stake = PB_STAKE_USD;
   }
   FXR.cur = S.cur;
   if (S.fx && S.fx.rate > 500 && S.fx.rate < 5000) FXR.rate = S.fx.rate;
@@ -1760,7 +1765,7 @@
     $('#ledgerList').innerHTML = S.ledger.map(r => {
       const src = SRC[r.src] || SRC.compute;
       return `<li><span class="lg-s" style="color:${src.c}">${src.ko} · ${ledgerTime(r.t)}</span>
-        <span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${money(r.v)}</span>
+        <span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${postedMoney(r.v, r.usdDelta)}</span>
         <span class="lg-d">${r.d}</span></li>`;
     }).join('');
   }
@@ -1775,13 +1780,13 @@
     const build = () => {
       el.ledger.innerHTML = S.ledger.map((r) => {
         const s = SRC[r.src] || SRC.compute;
-        return `<li data-key="${r.id}"><i class="lg-dot" style="--c:${s.c}"></i><span class="lg-s">${s.ko}</span><span class="lg-d">${r.d}</span><span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${money(r.v)}</span></li>`;
+        return `<li data-key="${r.id}"><i class="lg-dot" style="--c:${s.c}"></i><span class="lg-s">${s.ko}</span><span class="lg-d">${r.d}</span><span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${postedMoney(r.v, r.usdDelta)}</span></li>`;
       }).join('');
     };
     animate ? flip(el.ledger, build) : build();
   }
-  function ledgerAdd(src, d, v) {
-    S.ledger.unshift({ id: rowId(), src, d, v, t: Date.now() });
+  function ledgerAdd(src, d, v, usdDelta) {
+    S.ledger.unshift({ id: rowId(), src, d, v, usdDelta, t: Date.now() });
     S.ledger = S.ledger.slice(0, 14);
     renderLedger(true);
   }
@@ -1855,6 +1860,8 @@
   }
   function repaintMoney() {
     paintSports();
+    if (pbDialog.open) paintPB();
+    document.querySelectorAll('.m[data-usd]').forEach(n => { n.textContent = money(usdUnits(+n.dataset.usd)); });
     document.querySelectorAll('.m[data-units]').forEach((n) => { const d = n.dataset.d; n.textContent = money(+n.dataset.units, d === 'a' ? undefined : +d); });
     paintRev();
     renderLedger(false);
@@ -2118,8 +2125,26 @@
     chip.innerHTML = '✓ 완료';
   }
   function renderStats() {
-    el.sProj.textContent = fmt(S.projectsDone);
-    el.sTask.textContent = fmt(S.tasksDone);
+    for (const [node, count] of [[el.sProj, S.projectsDone], [el.sTask, S.tasksDone]]) {
+      const value = fmt(count);
+      if (node.textContent === value) continue;
+      const changed = node.textContent !== '—';
+      node.textContent = value;
+      if (changed) node.animate([
+        { opacity: 0.4, transform: 'translateY(4px)', color: 'var(--accent)' },
+        { opacity: 1, transform: 'none', color: 'var(--accent)', offset: 0.2 },
+        { color: 'var(--text)' },
+      ], { duration: 1800, easing: 'ease-out' });
+    }
+  }
+  // Keep the mobile counter in sync with the solver, including time between jobs.
+  const workPhase = $('#workPhase'), workFill = $('#workFill'), workPct = $('#workPct');
+  function showProgress(fraction, phase) {
+    const pct = clamp(fraction, 0, 1) * 100;
+    el.bar.style.width = workFill.style.width = pct + '%';
+    if (phase) workPhase.textContent = phase;
+    const text = Math.floor(pct) + '%';
+    if (workPct.textContent !== text) workPct.textContent = text;
   }
   const paintRoot = () => {
     el.netRoot.innerHTML = hashes.length ? `<span class="dim">merkle</span> ${merkle(hashes).slice(0, 22)}…` : `<span class="dim">merkle · 대기 중</span>`;
@@ -2763,7 +2788,7 @@
     el.seal.innerHTML = '';
     el.seal.classList.remove('found');
     el.settle.innerHTML = '';
-    el.bar.style.width = '0%';
+    showProgress(0, '준비');
     el.main.classList.remove('fade');
   }
 
@@ -3018,10 +3043,14 @@
       };
       const status = paid ? '정산 완료' : now >= r.end ? '종료 · 정산 대기' : now >= r.start ? '경기 중' : '경기 전';
       line('small', `${r.project} · ${r.league}`);
-      line('b', paid ? '+' + money(r.net) : status);
+      const show = v => {
+        if (r.currency !== 'USD') return money(v);
+        return postedMoney(v * (r.unitsPerDollar ?? usdUnits(1)), v);
+      };
+      line('b', paid ? '+' + show(r.net) : status);
       line('strong', paid ? sportScore(r) : r.h + ' vs ' + r.a);
-      line('span', `${ledgerTime(r.booked)} 체결 · ${money(r.total)} · ${ledgerTime(paid ? r.settled : r.end)} ${paid ? '정산' : now >= r.end ? '종료' : '종료 예정'}`);
-      line('div', paid ? `${sportLeg(r)} · 환급 ${money(r.payout)}` :
+      line('span', `${ledgerTime(r.booked)} 체결 · ${show(r.total)} · ${ledgerTime(paid ? r.settled : r.end)} ${paid ? '정산' : now >= r.end ? '종료' : '종료 예정'}`);
+      line('div', paid ? `${sportLeg(r)} · 환급 ${show(r.payout)}` :
         r.lab.map((label, i) => label + ' ' + r.odds[i].toFixed(2)).join('　'));
       list.append(card);
     }
@@ -3066,38 +3095,40 @@
       const r = Sports.settleNext(S.sports, cutoff);
       if (!r) break;
       const title = sportScore(r);
+      r.unitsPerDollar = usdUnits(1);
+      const delta = usdUnits(r.net);
       net += r.net;
-      credit(r.net);
-      ledgerAdd('surebet', r.project + ' · ' + title, r.net);
+      credit(delta);
+      ledgerAdd('surebet', r.project + ' · ' + title, delta, r.net);
       save();
       paintSports();
       const row = feedRow('sport-result', '<small></small><span></span><b></b>');
       $('small', row).textContent = r.league;
       $('span', row).textContent = title;
       const amount = $('b', row);
-      amount.textContent = '+' + money(r.net);
+      amount.textContent = '+' + money(delta);
       el.seal.textContent = `${r.project} · ${sportLeg(r)} · ${ledgerTime(r.end)} 종료`;
-      el.settle.innerHTML = `<span class="lbl">NET</span> ${M(r.stakes[r.index])} × ${r.odds[r.index].toFixed(2)} − ${M(r.total)} = <span class="sv">+${M(r.net)}</span>`;
-      total.innerHTML = '+' + M(net);
+      el.settle.innerHTML = `<span class="lbl">NET</span> ${dollarMarkup(r.stakes[r.index])} × ${r.odds[r.index].toFixed(2)} − ${dollarMarkup(r.total)} = <span class="sv">+${dollarMarkup(r.net)}</span>`;
+      total.innerHTML = '+' + dollarMarkup(net);
       total.animate([{opacity: 0.45, transform: 'translateY(5px)'}, {opacity: 1, transform: 'none'}], { duration: 260 });
-      el.bar.style.width = 100 * i / count + '%';
+      showProgress(i / count, '정산');
       el.timer.textContent = pad(i) + ' / ' + pad(count);
-      log('rev', `${r.project} · ${title} · ${sportLeg(r)} · +${money(r.net)}`, 'gold');
+      log('rev', `${r.project} · ${title} · ${sportLeg(r)} · +${money(delta)}`, 'gold');
       paintRev();
-      showDelta(r.net);
-      fly(r.net, amount);
+      showDelta(delta);
+      fly(delta, amount);
       await sleep(clamp(5400 / count, 420, 1050));
     }
     el.taskType.textContent = `정산 완료 · 남은 경기 ${pending.length}건`;
     await sleep(1900);
   }
 
-  const pb = Powerball, pbDialog = $('#pbDialog'), pbStake = PB_STAKE_KRW / KRW_PER_UNIT;
+  const pb = Powerball, pbDialog = $('#pbDialog');
   const pbTime = r => `${r.date} · ${r.daily}회 · ${r.time}`;
   const pbLabel = r => pb.validBall(r.ball) ? `${r.ball} ${pb.parity(r.ball)} · ${r.hit ? '적중' : '미적중'}` : '결과 대기';
-  const pbMinText = `오늘 수익 ₩${NF.format(PB_MIN_TODAY_KRW)} 미만`;
-  // Bet only from today's earnings: skip the pick until ₩10,000 has come in.
-  const pbAllowed = () => { rollRev(); return S.rev.today * KRW_PER_UNIT >= PB_MIN_TODAY_KRW; };
+  const pbMinText = `오늘 수익 $${PB_STAKE_USD} 미만`;
+  // Both manual and automatic picks use the same dollar threshold.
+  const pbAllowed = () => { rollRev(); return S.rev.today >= usdUnits(PB_STAKE_USD); };
   let pbRecent = [], checkingPB = false, nextPBCheck = 0;
   function pbSummary(proj) {
     const ref = proj.x.pbPicks?.[proj.plan.indexOf('oddeven')];
@@ -3115,15 +3146,15 @@
       return { ...makeKind('oddeven'), tag: 'N파워볼', trace: null, skip: true,
         expr: `홀짝 베팅 보류 <span class="op">·</span> ${pbMinText}`,
         steps: [
-          `오늘 수익 ${M(S.rev.today)} · 기준 ₩${NF.format(PB_MIN_TODAY_KRW)}`,
-          `오늘 수익이 ₩${NF.format(PB_MIN_TODAY_KRW)} 이상일 때만 1회 ₩${NF.format(PB_STAKE_KRW)}를 베팅합니다`,
+          `오늘 수익 ${M(S.rev.today)} · 기준 $${PB_STAKE_USD}`,
+          `오늘 수익이 $${PB_STAKE_USD} 이상일 때만 1회 $${PB_STAKE_USD}를 베팅합니다`,
           '이번 회차는 예측을 저장하지 않습니다',
         ],
         answer: '베팅 보류', answerText: 'skip', chip: '보류', ansCls: 'title',
       };
     }
     if (!entry) {
-      entry = pb.predict(S.pb, proj.id, Date.now(), pbStake, pbRecent);
+      entry = pb.predict(S.pb, proj.id, Date.now(), PB_STAKE_USD, pbRecent);
       ref[i] = pb.key(entry);
       save();
       paintPB();
@@ -3136,7 +3167,7 @@
         `네임드 N파워볼 5분 · ${pbTime(entry)} (KST)`,
         '일반볼 5개 제외 · 여섯 번째 공 0~9만 판정',
         seq.length ? `확인된 ${seq.length}회 · 홀 ${odd} / 짝 ${seq.length - odd}` : '확인된 이력 없음 · 첫 예측은 무작위',
-        `${side} 예측 저장 · 참여 금액 ${M(entry.stake)}`,
+        `${side} 예측 저장 · 참여 금액 ${dollarMarkup(entry.stake)}`,
         '회차와 파워볼 번호가 확인되면 자동 정산합니다',
       ],
       get answer() { return `${side} 예측 · ${pbLabel(entry)}`; },
@@ -3167,7 +3198,7 @@
     $('#pbPredict').disabled = reserved || !allowed;
     $('#pbPredict').textContent = reserved ? `${next.time} · 예측 저장됨` : allowed ? `${next.time} · 다음 회차 예측 저장` : `베팅 보류 · ${pbMinText}`;
     const last = pending.at(-1);
-    $('#pbNext').textContent = last ? `${pbTime(last)} · ${pb.parity(last.side)} 예측` : `운용 중 홀짝 단계에서 오늘 수익이 ₩${NF.format(PB_MIN_TODAY_KRW)} 이상이면 다음 추첨 예측을 자동 저장합니다.`;
+    $('#pbNext').textContent = last ? `${pbTime(last)} · ${pb.parity(last.side)} 예측` : `운용 중 홀짝 단계에서 오늘 수익이 $${PB_STAKE_USD} 이상이면 다음 추첨 예측을 자동 저장합니다.`;
     $('#pbRefresh').disabled = checkingPB;
     $('#pbRefresh').textContent = checkingPB ? '확인 중…' : '지금 조회';
     const history = $('#pbHistory');
@@ -3180,7 +3211,7 @@
       verdict.textContent = pbLabel(r);
       if (pb.validBall(r.ball)) {
         verdict.className = r.hit ? 'win' : 'miss';
-        verdict.textContent += ' ' + (r.hit ? '+' : '') + money(r.delta);
+        verdict.textContent += ' ' + (r.hit ? '+' : '') + postedMoney(r.delta, r.usdDelta);
         detail.textContent += ' · #' + r.round;
       }
       line.append(detail, verdict);
@@ -3199,13 +3230,14 @@
       return late ? '일치하는 회차가 아직 없습니다. 확인 전까지 정산을 보류합니다.' : `${pb.clock(now)} · ${source} 확인`;
     }
     let net = 0;
-    for (const {entry, ball, round, hit, delta} of changes) {
-      Object.assign(entry, {ball, round, hit, delta, source, checked: now});
+    for (const {entry, ball, round, hit, delta: usdDelta} of changes) {
+      const delta = usdUnits(usdDelta);
+      Object.assign(entry, {ball, round, hit, delta, usdDelta, source, checked: now});
       const note = `${entry.date.slice(5)} ${entry.daily}회 · 예측 ${pb.parity(entry.side)} → ${pbLabel(entry)}`;
       credit(delta);
       net += delta;
       if (active?.id === entry.project) active.rev += delta;
-      S.ledger.unshift({id: rowId(), src: 'oddeven', d: note, v: delta, t: now});
+      S.ledger.unshift({id: rowId(), src: 'oddeven', d: note, v: delta, usdDelta, t: now});
       log('rev', note + ' · ' + money(delta), hit ? 'gold' : 'warn');
     }
     S.ledger = S.ledger.slice(0, 14);
@@ -3228,7 +3260,7 @@
       $('#pbStatus').textContent = `${pbMinText}이라 베팅하지 않았습니다.`;
       return;
     }
-    pb.predict(S.pb, active?.tpl === 'treasury' ? active.id : null, Date.now(), pbStake, pbRecent);
+    pb.predict(S.pb, active?.tpl === 'treasury' ? active.id : null, Date.now(), PB_STAKE_USD, pbRecent);
     save(); paintPB();
     $('#pbStatus').textContent = '예측을 저장했습니다. 네임드 결과가 확인되면 자동 정산됩니다.';
   };
@@ -3407,6 +3439,7 @@
     const t0 = performance.now();
     taskStart = t0; taskTiming = true;
     el.taskIdx.textContent = `STEP ${pad(i + 1)}/${pad(proj.n)}`;
+    showProgress(0, `${i + 1}/${proj.n}`);
     setCat({ ko: prob.tag, c: TAGC[prob.tag] || CAT[prob.cat].c });
     el.taskType.innerHTML = prob.subOf
       ? `<span class="subm">↳</span>${prob.subOf} <span class="dim">· ${prob.ko}</span>`
@@ -3433,7 +3466,7 @@
       while (performance.now() < end) {
         const progress = (performance.now() - workStart) / workMs;
         if (plot) plot(progress);
-        el.bar.style.width = (progress * (total - 2) / total) * 100 + '%';
+        showProgress(progress * (total - 2) / total);
         graph.step(i, progress);
         await sleep(180);
       }
@@ -3443,13 +3476,13 @@
     if (vizP) await vizP;
     if (prob.cand) await candidatePhase(prob, rand(1300, 2300));
     graph.step(i, 1);
-    el.bar.style.width = ((total - 2) / total) * 100 + '%';
+    showProgress((total - 2) / total);
     await showAnswer(prob);
     log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `step ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · ${prob.kind === 'oddeven' ? (prob.skip ? '베팅 보류' : '예측 저장') : 'verified'}`, 'ok');
     if (prob.post) await playFeed(prob.post, eng, proj);
     await sleep(250);
     const res = await sealPhase(proj, i, prob);
-    el.bar.style.width = '100%';
+    showProgress(1);
     hashes.push(res.hash);
     paintRoot();
     log('mine', `proof #${pad(i + 1)} sealed · nonce 0x${hex8(res.nonce)} · ${fmt(res.attempts)} H · ${Math.round(res.ms)}ms`);
@@ -3521,7 +3554,7 @@
     graph.setCat(proj.cat);
     for (let i = 0; i < lines.length; i++) {
       await addStep(lines[i], i + 1);
-      el.bar.style.width = ((i + 1) / lines.length) * 100 + '%';
+      showProgress((i + 1) / lines.length, '시작');
       graph.step(0, ((i + 1) / lines.length) * 0.4);
       await sleep(rand(260, 480));
     }
@@ -3566,6 +3599,8 @@
     log('done', `${proj.id} 완료 · ${proj.n}/${proj.n} · merkle ${root.slice(0, 16)}… · ${fmtDur(dur)}`, 'ok');
     proj.closed = true;
     S.projectsDone++;
+    renderStats();
+    showProgress(1, '완료');
     save();
     markActiveComplete();
     el.taskIdx.textContent = proj.id;
@@ -3581,7 +3616,6 @@
       }, 1300);
     }
     await graph.seal(proj, root, dur, proj.rev + bonus);
-    renderStats();
     await sleep(400);
     hideSummary();
     await sleep(350);
@@ -3616,7 +3650,7 @@
     const seen = randInt(380, 1400), kept = randInt(2, 5), rejects = shuffle(GIGS_NO.slice()).slice(0, randInt(5, 7));
     const units = 5 + rejects.length;
     let k = 0;
-    const bump = () => { k++; const f = Math.min(1, k / units); el.bar.style.width = f * 100 + '%'; graph.progress(f); };
+    const bump = () => { k++; const f = Math.min(1, k / units); showProgress(f, '탐색'); graph.progress(f); };
     graph.scan(boards);
 
     el.problem.className = 'problem title';

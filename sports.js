@@ -13,6 +13,22 @@ const Sports = (() => {
     크리켓: [215, 121, 190, 30], e스포츠: [115, 0, 1],
   };
 
+  // For a common payout P, the net is P × (1 - sum(1/odds)).
+  // Size the legs in cents before booking, with room for rounding each leg.
+  function price(odds, targetCents = int(505, 994)) {
+    const edge = 1 - odds.reduce((sum, o) => sum + 1 / o, 0);
+    const payout = targetCents / edge;
+    const cents = odds.map(o => Math.round(payout / o));
+    const cost = cents.reduce((sum, c) => sum + c, 0);
+    return { currency: 'USD', stakes: cents.map(c => c / 100), total: cost / 100 };
+  }
+
+  function upgradePending(state) {
+    for (const r of state.pending) {
+      if (r.currency !== 'USD') Object.assign(r, price(r.odds));
+    }
+  }
+
   function book(state, project, step, ticket, now) {
     const id = project + '/' + step;
     const existing = state.pending.find(r => r.id === id) || state.history.find(r => r.id === id);
@@ -37,8 +53,10 @@ const Sports = (() => {
     const low = int(min, max);
     const high = margin ? low + int(1, margin) : max + 1;
     const score = index === 0 ? [high, low] : index === odds.length - 1 ? [low, high] : [low, low];
-    const payout = stakes[index] * odds[index];
-    return { ...entry, index, score, payout, net: payout - total, settled: now };
+    const gross = stakes[index] * odds[index];
+    const payout = entry.currency === 'USD' ? Math.round(gross * 100) / 100 : gross;
+    const net = entry.currency === 'USD' ? Math.round((payout - total) * 100) / 100 : payout - total;
+    return { ...entry, index, score, payout, net, settled: now };
   }
 
   // Pop just one ticket so each animated credit can be saved independently.
@@ -52,6 +70,6 @@ const Sports = (() => {
     return settled;
   }
 
-  return { book, settleNext };
+  return { price, upgradePending, book, settleNext };
 })();
 if (typeof module !== 'undefined') module.exports = Sports;

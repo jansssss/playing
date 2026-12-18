@@ -49,12 +49,12 @@ test('공개 전, 다른 날짜, 마감 후 저장된 예측은 정산하지 않
     {...r, daily:194}, {...r, draw:r.draw + 1}], results, at('16:15:00')), []);
 });
 
-test('적중 +9.6, 미적중 -10, 새로고침 후 중복 정산 방지', () => {
+test('10달러 베팅 시 적중 +8달러, 미적중 -10달러, 새로고침 후 중복 정산 방지', () => {
   for (const side of [0, 1]) {
     const r = {...pick(), side};
     const [change] = pb.match([r], results, r.draw);
     assert.equal(change.hit, side === 1);
-    assert.equal(change.delta, side ? 9.6 : -10);
+    assert.equal(change.delta, side ? 8 : -10);
     const saved = JSON.parse(JSON.stringify([{...r, ball:change.ball}]));
     assert.deepEqual(pb.match(saved, results, r.draw + 1000), []);
     assert.throws(() => pb.match(saved, read({...row, powerball:'7'}), r.draw));

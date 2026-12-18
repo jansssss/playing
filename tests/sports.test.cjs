@@ -5,6 +5,38 @@ const assert = require('node:assert/strict');
 const sports = require('../sports.js');
 
 const empty = () => ({ pending: [], history: [] });
+test('양방·삼방 모두 어느 결과에서든 센트 반올림 후 5달러 이상 10달러 미만', () => {
+  for (const odds of [[1.54, 3.03], [2.06, 2.02], [2.04, 3.39, 5.10], [2.7, 3.6, 3.05]]) {
+    for (let target = 505; target <= 994; target++) {
+      const price = sports.price(odds, target);
+      assert.equal(price.currency, 'USD');
+      assert.equal(Math.round(price.total * 100), price.stakes.reduce((sum, v) => sum + Math.round(v * 100), 0));
+      for (const [i, o] of odds.entries()) {
+        const net = Math.round(price.stakes[i] * o * 100) - Math.round(price.total * 100);
+        assert.ok(net >= 500 && net < 1000);
+      }
+    }
+  }
+});
+
+test('이전 대기 주문만 한 번 재산정하고 종료 시각과 과거 정산 금액은 유지', () => {
+  const s = empty();
+  s.history.push({ id: 'old', net: 42 });
+  const r = sports.book(s, 'A', 1, ticket('축구'), 0);
+  const end = r.end;
+  sports.upgradePending(s);
+  const restored = JSON.parse(JSON.stringify(s));
+  sports.upgradePending(restored);
+  assert.deepEqual(restored, s);
+  assert.deepEqual(s.history, [{id:'old', net:42}]);
+  assert.equal(r.end, end);
+  assert.equal(r.currency, 'USD');
+  assert.equal(sports.settleNext(s, end - 1), null);
+  const paid = sports.settleNext(s, end);
+  assert.ok(paid.net >= 5 && paid.net < 10);
+  assert.equal(paid.net, Math.round((paid.payout - paid.total) * 100) / 100);
+});
+
 function ticket(sport) {
   const odds = ['축구', '핸드볼', '럭비'].includes(sport) ? [2.7, 3.6, 3.05] : [1.85, 2.26];
   const sum = odds.reduce((s, o) => s + 1 / o, 0);
