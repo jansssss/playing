@@ -932,32 +932,31 @@
     surebet() {
       const { sport, league, h, a, three } = nextFixture();
       const lab = three ? ['홈 승', '무', '원정 승'] : ['홈 승', '원정 승'];
-      const target = rand(0.962, 0.99);
-      const p0 = three ? [rand(0.3, 0.5), rand(0.22, 0.3)] : [rand(0.34, 0.66)];
-      p0.push(1 - p0.reduce((x, y) => x + y, 0));
-      const odds = p0.map((q) => Math.round(100 / (q * target)) / 100);
-      let S = odds.reduce((x, o) => x + 1 / o, 0);
-      while (S > 0.993) { for (let k = 0; k < odds.length; k++) odds[k] = Math.round(odds[k] * 100 + 1) / 100; S = odds.reduce((x, o) => x + 1 / o, 0); }
-      const books = shuffle(['A', 'B', 'C', 'D', 'E']).slice(0, odds.length);
-      const price = Sports.price(odds);
+      const quotes = shuffle(Sports.market(three));
+      const { odds, books, sum, eligible } = Sports.compare(quotes);
+      const price = eligible ? Sports.price(odds) : null;
+      const steps = [
+        `동일 경기 · ${three ? '정규시간 승무패' : '최종 승패'} 조건 대조`,
+        `${quotes.length}곳 × ${lab.length}개 결과 · 최고 배당 탐색`,
+        `교차 선택 · ${books.join(' / ')}`,
+        `${odds.map(o => '1/' + o.toFixed(2)).join('+')} = ${sum.toFixed(4)} ${sum < 1 ? '&lt;' : '≥'} 1`,
+      ];
+      if (price) steps.push(
+        `배분식 xᵢ = T / (oᵢ × Σ) · 총 ${dollarMarkup(price.total)}`,
+        price.stakes.map((v, k) => `${books[k]} ${dollarMarkup(v)} × ${odds[k].toFixed(2)}`).join(' · '),
+        `${new Set(books).size}개 사이트 교차 체결 · ${odds.length}건 배분 확인 ✓`,
+      );
+      else steps.push('교차 차익 조건 미충족 · 주문 제외');
       return {
-        key: 'SUREBET', ko: `${sport} · ${league}`, en: '양방 주문',
-        ticket: { sport, league, h, a, lab, odds, books, ...price },
-        trace: { odds, books, lab },
+        key: 'SUREBET', ko: `${sport} · ${league}`, en: '교차 배당 비교',
+        ticket: price ? { sport, league, h, a, lab, odds, books, ...price } : null,
+        trace: { quotes, lab, best: odds },
         cls: 'title',
         expr: `${h} <span class="op">vs</span> ${a}`,
-        steps: [
-          `오즈 피드 · 북메이커 ${randInt(6, 14)}곳 · ${fmt(randInt(800, 3200))}개 마켓 · ${randInt(18, 70)}ms`,
-          `${sport} · ${league} · ${lab.join('/')} 시장`,
-          odds.map((o, k) => `${lab[k]} @${o.toFixed(2)} (Book ${books[k]})`).join(' · '),
-          `내재확률 ${odds.map((o) => `1/${o.toFixed(2)}`).join(' + ')} = ${S.toFixed(4)} &lt; 1`,
-          `배분식 xᵢ = T / (oᵢ × Σ) · 총 ${dollarMarkup(price.total)}`,
-          price.stakes.map((v, k) => `${books[k]} ${dollarMarkup(v)} × ${odds[k].toFixed(2)}`).join(' · '),
-          `주문 ${odds.length}건 접수 · 전액 배분 확인 · ${randInt(60, 240)}ms ✓`,
-        ],
-        answer: `주문 ${dollarMarkup(price.total)} <span class="approx">경기 결과 대기</span>`, ansCls: 'title', answerText: [league, h, a, ...odds].join('/'),
-        cand: () => `${pick([h, a])} @${rand(1.5, 3.6).toFixed(2)} · ∑ ${rand(0.985, 1.04).toFixed(4)}`, candLabel: '오즈 스캔',
-        chip: '✓ 체결 완료',
+        steps,
+        answer: price ? `주문 ${dollarMarkup(price.total)} <span class="approx">경기 결과 대기</span>` : '교차 차익 없음',
+        ansCls: 'title', answerText: [league, h, a, ...books, ...odds].join('/'),
+        chip: price ? '✓ 체결 완료' : '미체결',
         src: 'surebet', rev: 0, note: `${h} vs ${a}`,
       };
     },
@@ -1432,7 +1431,7 @@
           key: 'RISK', tag: '운용', ko: '운용 점검', en: 'risk limits · allocation', cat: 'market',
           expr: `자체 자금 ${M(p.x.bank, 2)} <span class="op">·</span> 손실 한도 2%`,
           feed: [{ t: 'think', text: '경기별 배당과 거래소 양쪽 호가를 비교할게요.' }, { t: 'think', text: '체결 비용을 빼고도 차익이 남는지 먼저 확인합니다.' }],
-          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 현물·선물 · 상품 괴리 · 파워볼 홀짝', `코인 준비금 · 거래소 A·B 각 $${NF.format(RESERVE_USD)} · 레버리지 없음`, `파워볼 · 오늘 수익 $${PB_STAKE_USD} 이상일 때만 1회 $${PB_STAKE_USD}`, `오즈 피드 ${randInt(6, 14)}곳 · 블록 피드 · 거래소 3곳 연결 ✓`],
+          steps: [`자금 ${M(p.x.bank, 2)} · 일일 손실 한도 ${M(p.x.bank * 0.02, 2)}`, '전략 · 스포츠 양방 · 코인 차익 · 현물·선물 · 상품 괴리 · 파워볼 홀짝', `코인 준비금 · 거래소 A·B 각 $${NF.format(RESERVE_USD)} · 레버리지 없음`, `파워볼 · 오늘 수익 $${PB_STAKE_USD} 이상일 때만 1회 $${PB_STAKE_USD}`, `경기별 배당 5곳 비교 · 블록 피드 · 거래소 3곳 연결 ✓`],
           answer: '운용 시작', answerText: `risk:${p.id}`, chip: '✓ 한도 설정', rev: 0,
         }),
         pnl: (p) => stage({
@@ -3009,11 +3008,12 @@
   // Preserve the quote analysis and chart on a pass, but never show a fill
   // or create an unsettled ticket unless this opportunity was actually taken.
   function reviewMarket(s) {
+    if (s.kind === 'surebet' && !s.ticket) return s;
     const sports = !!s.ticket;
     const expected = sports ? Operations.pendingSports([s.ticket]) : s.rev / usdUnits(1);
     const pending = Operations.pendingSports(S.sports.pending);
     if (expected > 0 && Operations.canEnter(sinceMidnight(), S.rev.today / usdUnits(1), pending, expected, Operations.target(dayKey()))) return s;
-    const checks = sports ? ['양쪽 배당 변동 확인', '경기 시작 전 재검토', '배당 기록 보관'] :
+    const checks = sports ? ['사이트별 배당 변동 확인', '경기 시작 전 재검토', '배당 기록 보관'] :
       ['체결 가능 수량 재확인', '호가 변동 추적', '다음 호가 갱신 대기'];
     s.steps = [...s.steps.slice(0, sports ? 4 : 2), ...checks,
       `예상 차익 ${dollarMarkup(expected)} · 신규 주문 보류`];
@@ -3063,7 +3063,10 @@
   const sportsDialog = $('#sportsDialog');
   const sportsSummary = proj => '스포츠 결과 대기 ' + S.sports.pending.filter(r => r.project === proj.id).length + '건';
   const sportScore = r => `${r.h} ${r.score.join(' : ')} ${r.a}`;
-  const sportLeg = r => `${r.lab[r.index]} · Book ${r.books[r.index]} @${r.odds[r.index].toFixed(2)}`;
+  const sportLeg = (r, i = r.index) => {
+    const site = r.books?.[i] || '';
+    return `${r.lab[i]} · ${/^[A-E]$/.test(site) ? 'Book ' + site : site} @${r.odds[i].toFixed(2)}`;
+  };
   function paintSports() {
     const { pending, history } = S.sports;
     const now = Date.now();
@@ -3093,8 +3096,8 @@
       line('b', paid ? '+' + show(r.net) : status);
       line('strong', paid ? sportScore(r) : r.h + ' vs ' + r.a);
       line('span', `${ledgerTime(r.booked)} 체결 · ${show(r.total)} · ${ledgerTime(paid ? r.settled : r.end)} ${paid ? '정산' : now >= r.end ? '종료' : '종료 예정'}`);
-      line('div', paid ? `${sportLeg(r)} · 환급 ${show(r.payout)}` :
-        r.lab.map((label, i) => label + ' ' + r.odds[i].toFixed(2)).join('　'));
+      if (paid) line('div', `${sportLeg(r)} · 환급 ${show(r.payout)}`);
+      else r.lab.forEach((_, i) => line('div', `${sportLeg(r, i)} · ${show(r.stakes[i])}`));
       list.append(card);
     }
     list.scrollTop = scroll;
@@ -3395,11 +3398,17 @@
       ] };
     }
     if (prob.kind === 'surebet') {
-      const odds = t.odds.map((o, i) => o * (1 + drift * (0.055 - i * 0.012)));
-      const sum = odds.reduce((s, o) => s + 1 / o, 0);
-      const rows = odds.map((o, i) => [t.lab[i] + ' · ' + t.books[i], '1 ÷ ' + o.toFixed(4), (1 / o).toFixed(6)]);
-      rows.push(['내재확률 합', 'Σ (1 / odds)', sum.toFixed(6)]);
-      return { value: (1 / sum - 1) * 100, rows };
+      // Lock the selected prices before the first step that quotes them.
+      const lock = Math.min(1, progress * prob.steps.length / 2);
+      const quotes = t.quotes.map(({ book, odds }, i) => ({
+        book, odds: odds.map((o, j) => {
+          const wave = 0.5 + 0.5 * Math.sin(5 * drift + i * 2 + j);
+          const range = progress === 1 ? 0 : t.best[j] === o ? 0.035 * (1 - lock) : 0.018;
+          return Math.round(o * (1 - range * wave) * 100) / 100;
+        }),
+      }));
+      const best = Sports.compare(quotes);
+      return { value: (1 / best.sum - 1) * 100, quotes, best };
     }
     const n = Math.min(t.seq.length, 1 + Math.floor(progress * (t.seq.length - 1)));
     const odd = t.seq.slice(0, n).reduce((s, x) => s + x, 0);
@@ -3411,12 +3420,50 @@
     ] };
   }
 
+  function oddsTable(panel, { quotes, lab }) {
+    const table = document.createElement('table');
+    table.className = 'odds';
+    table.setAttribute('aria-label', '사이트별 배당 및 내재확률 합계');
+    const head = table.createTHead().insertRow();
+    for (const name of ['사이트', ...lab, '확률 합']) {
+      const th = document.createElement('th');
+      th.textContent = name;
+      head.append(th);
+    }
+    const body = table.createTBody();
+    const rows = quotes.map(() => body.insertRow());
+    const foot = table.createTFoot().insertRow();
+    [...rows, foot].forEach((row, i) => {
+      row.insertCell().textContent = quotes[i]?.book || '교차 최고';
+      for (let j = 0; j <= lab.length; j++) row.insertCell();
+    });
+    $('.calc-rows', panel).replaceWith(table);
+    const write = (row, odds, sum) => {
+      odds.forEach((o, j) => {
+        const cell = row.cells[j + 1], text = o.toFixed(2);
+        if (cell.textContent !== text) cell.textContent = text;
+      });
+      row.lastChild.textContent = (sum * 100).toFixed(2) + '%';
+    };
+    return ({ quotes, best }, tick) => {
+      quotes.forEach(({ book, odds }, i) => {
+        const row = rows[i];
+        write(row, odds, Sports.implied(odds));
+        row.classList.toggle('checking', i === tick % rows.length);
+        row.classList.toggle('selected', best.books.includes(book));
+        best.books.forEach((site, j) => row.cells[j + 1].classList.toggle('best', site === book));
+      });
+      write(foot, best.odds, best.sum);
+      foot.classList.toggle('eligible', best.eligible);
+    };
+  }
+
   function startTrace(prob) {
     if (!prob.trace) return null;
     const sports = prob.kind === 'surebet', parity = prob.kind === 'oddeven';
     const panel = document.createElement('div');
     panel.className = 'calc-trace mono';
-    panel.innerHTML = `<div class="calc-head"><i></i><span>계산 과정</span><b></b></div>
+    panel.innerHTML = `<div class="calc-head"><i></i><span>${sports ? prob.trace.quotes.length + '곳 배당 비교' : '계산 과정'}</span><b></b></div>
       <div class="calc-rows"></div>
       <div class="calc-plot"><div><span>${parity ? '홀 사후확률' : sports ? '예상 수익률' : '순수익률'}</span><strong></strong></div><canvas></canvas></div>
       ${sports ? '<div class="calc-scan"><em>동시 탐색</em><span></span></div>' : ''}`;
@@ -3424,8 +3471,9 @@
     const cv = $('canvas', panel), g = cv.getContext('2d');
     const counter = $('.calc-head b', panel), label = $('strong', panel);
     const scan = $('.calc-scan span', panel), rows = $('.calc-rows', panel);
+    const updateOdds = sports && oddsTable(panel, prob.trace);
     const history = [], baseline = parity ? 50 : 0;
-    let prev = -1, drift = 0, fixtureAt = -1;
+    let prev = -1, drift = 0, fixtureAt = -1, lastBucket = -1;
     const nextDrift = () => drift = clamp(drift * 0.88 + rand(-0.37, 0.37), -1, 1);
     if (!parity) for (let i = 0; i < 40; i++) history.push(traceSample(prob, nextDrift(), 0).value);
 
@@ -3455,10 +3503,12 @@
       const tick = Math.floor((performance.now() - taskStart) / 380);
       if (tick === prev && f < 1) return;
       prev = tick;
-      const { rows: data, value } = traceSample(prob, nextDrift() * Math.min(1, (1 - f) * 8), f);
+      const sample = traceSample(prob, nextDrift() * Math.min(1, (1 - f) * 8), f);
+      const { rows: data, value } = sample;
       counter.textContent = f === 1 ? '✓ 완료' : '#' + pad(tick, 4);
-      if (!rows.childElementCount) rows.innerHTML = '<div><span></span><span></span><b></b></div>'.repeat(data.length);
-      data.forEach((cells, i) => {
+      if (updateOdds) updateOdds(sample, tick);
+      else if (!rows.childElementCount) rows.innerHTML = '<div><span></span><span></span><b></b></div>'.repeat(data.length);
+      data?.forEach((cells, i) => {
         const row = rows.children[i];
         row.classList.toggle('hot', i === (f === 1 ? data.length - 1 : tick % data.length));
         cells.forEach((text, j) => { if (row.children[j].textContent !== text) row.children[j].textContent = text; });
@@ -3469,7 +3519,11 @@
         scan.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
         fixtureAt = tick + 7;
       }
-      history.push(value);
+      // Keep the whole market scan in view as the best prices lock in.
+      const bucket = Math.floor(f * 39);
+      if (sports && lastBucket === bucket) history[history.length - 1] = value;
+      else history.push(value);
+      lastBucket = bucket;
       if (history.length > 40) history.shift();
       label.textContent = (parity || value < 0 ? '' : '+') + value.toFixed(3) + '%';
       draw(value);
@@ -3539,6 +3593,7 @@
     graph.finish(i, { key: prob.key, hash: res.hash, cat: prob.cat });
     if (prob.ticket) {
       const r = Sports.book(S.sports, proj.id, i, prob.ticket, Date.now());
+      if (!r) throw new Error('교차 배당 검증 실패');
       el.settle.innerHTML = '<span class="lbl">OPEN</span><span></span>';
       el.settle.lastElementChild.textContent = `${ledgerTime(r.end)} 종료 예정 · 경기 후 정산`;
       log('market', `${r.project} · ${prob.note} 체결 · ${ledgerTime(r.end)} 종료 예정`, 'ok');

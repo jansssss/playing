@@ -763,6 +763,34 @@ li.fresh { animation: fresh 2.6s ease-out; }
   .answer { font-size: calc(17px * var(--k)); margin-top: 2px; }
   .seal, .settle { height: 17px; margin-top: 2px; }
 }
+.odds { grid-column: 1; border-collapse: collapse; width: 100%; white-space: nowrap; line-height: 1.55; font-variant-numeric: tabular-nums; }
+.odds :is(td, th) { padding: 0 .4em; text-align: center; }
+.odds :is(td, th):first-child { text-align: left; }
+.odds :is(td, th):last-child { text-align: right; }
+.odds th { font-weight: 500; font-size: .94em; color: #90a6bd; }
+.odds tbody tr { transition: background .25s; }
+.odds .checking { background: #95a8ff15; box-shadow: inset 2px 0 #9faeff; color: #f1f4ff; }
+.odds .selected td:first-child { color: #e5eff8; }
+.odds .best { background: #5eead421; color: var(--accent); font-weight: 700; border-radius: 3px; }
+.odds tfoot { border-top: 1px solid #94b7ce3a; color: #ccd7ed; font-weight: 600; }
+.odds tfoot td:last-child { color: #fb929e; }
+.odds .eligible td:last-child { color: var(--accent); }
+@container solver (max-width: 575px) {
+  .odds { grid-column: 1 / -1; }
+}
+@container solver (max-height: 245px) {
+  .odds { line-height: 1.38; }
+  .calc-trace:has(.odds) .calc-scan { display: none; }
+}
+@container solver (max-height: 175px) {
+  .odds th:first-child::before { content: '선정 '; }
+  .odds tbody tr:not(.selected) { display: none; }
+  .calc-trace:has(.odds) .calc-plot { min-height: 0; }
+}
+@container solver (max-height: 130px) {
+  .calc-trace:has(.odds) :is(.calc-head, .calc-plot) { display: none; }
+  .odds { grid-column: 1 / -1; line-height: 1.25; }
+}
 .pg { display: grid; grid-template-columns: repeat(auto-fill, minmax(6px, 1fr)); gap: 2px; }
 .pg i { display: block; aspect-ratio: 3 / 4; border-radius: 1.5px; background: rgba(148, 163, 184, 0.1); transition: background 0.25s; }
 .pg i.on { background: rgba(94, 234, 212, 0.55); }

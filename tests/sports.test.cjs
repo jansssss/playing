@@ -5,6 +5,66 @@ const assert = require('node:assert/strict');
 const sports = require('../sports.js');
 
 const empty = () => ({ pending: [], history: [] });
+
+test('두 사이트의 승패와 세 사이트의 승무패에서 결과별 최고 배당을 고른다', () => {
+  const two = sports.compare([
+    { book: 'bet365', odds: [2.10, 1.80] },
+    { book: 'Pinnacle', odds: [1.85, 2.02] },
+  ]);
+  assert.deepEqual(two.books, ['bet365', 'Pinnacle']);
+  assert.deepEqual(two.odds, [2.10, 2.02]);
+  assert.equal(two.sum, 1 / 2.10 + 1 / 2.02);
+  assert.ok(two.eligible);
+  const three = sports.compare([
+    { book: 'Unibet', odds: [2.1, 3.6, 3.5] },
+    { book: 'Pinnacle', odds: [2.3, 3.2, 3.5] },
+    { book: 'bet365', odds: [2.1, 3.1, 3.8] },
+  ]);
+  assert.deepEqual(three.books, ['Pinnacle', 'Unibet', 'bet365']);
+  assert.deepEqual(three.odds, [2.3, 3.6, 3.8]);
+  assert.ok(three.eligible);
+});
+
+test('단일 출처 및 확률 합 100% 이상인 조합은 주문 불가', () => {
+  const s = empty();
+  for (const quotes of [
+    [{ book: 'A', odds: [2.1, 2.1] }],
+    [{ book: 'A', odds: [2.1, 1.8] }, { book: 'A', odds: [1.8, 2.1] }],
+    [{ book: 'A', odds: [2, 1.9] }, { book: 'B', odds: [1.9, 2] }],
+    [{ book: 'A', odds: [1.99, 1.9] }, { book: 'B', odds: [1.9, 1.98] }],
+  ]) {
+    const best = sports.compare(quotes);
+    assert.equal(best.eligible, false);
+    if (best.sum >= 1) assert.equal(sports.price(best.odds), null);
+    assert.equal(sports.book(s, 'X', 1, { sport: '농구', ...best }, 0), null);
+  }
+  assert.deepEqual(s, empty());
+});
+
+test('생성한 배당표는 사이트별로 차익이 없고 교차 체결한 가격과 출처가 정산까지 유지된다', () => {
+  for (const three of [false, true]) {
+    for (let i = 0; i < 500; i++) {
+      const quotes = sports.market(three);
+      assert.equal(new Set(quotes.map(q => q.book)).size, 5);
+      for (const q of quotes) {
+        assert.equal(q.odds.length, three ? 3 : 2);
+        assert.ok(sports.implied(q.odds) > 1);
+      }
+      const { eligible, odds, books, sum } = sports.compare(quotes);
+      assert.equal(eligible, sum < 1);
+      if (!eligible) continue;
+      const s = empty();
+      const r = sports.book(s, 'X', i, { sport: three ? '축구' : '농구', odds, books, ...sports.price(odds) }, 0);
+      const paid = sports.settleNext(JSON.parse(JSON.stringify(s)), r.end);
+      assert.ok(paid.net >= 5 && paid.net < 10);
+      for (const [j, name] of paid.books.entries()) {
+        assert.equal(paid.odds[j], quotes.find(q => q.book === name).odds[j]);
+        assert.equal(paid.odds[j], Math.max(...quotes.map(q => q.odds[j])));
+      }
+    }
+  }
+});
+
 test('양방·삼방 모두 어느 결과에서든 센트 반올림 후 5달러 이상 10달러 미만', () => {
   for (const odds of [[1.54, 3.03], [2.06, 2.02], [2.04, 3.39, 5.10], [2.7, 3.6, 3.05]]) {
     for (let target = 505; target <= 994; target++) {
@@ -40,7 +100,7 @@ test('이전 대기 주문만 한 번 재산정하고 종료 시각과 과거 �
 function ticket(sport) {
   const odds = ['축구', '핸드볼', '럭비'].includes(sport) ? [2.7, 3.6, 3.05] : [1.85, 2.26];
   const sum = odds.reduce((s, o) => s + 1 / o, 0);
-  return { sport, total: 1000, odds, stakes: odds.map(o => 1000 / o / sum) };
+  return { sport, total: 1000, odds, books: ['Pinnacle', 'bet365', 'Unibet'].slice(0, odds.length), stakes: odds.map(o => 1000 / o / sum) };
 }
 
 test('체결 시 결과와 순손익 없음, 동일 프로젝트의 같은 단계는 한 번만 체결', () => {
