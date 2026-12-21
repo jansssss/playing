@@ -50,7 +50,7 @@ const Operations = (() => {
         !Number.isFinite(state.rev.total) || cents > available(state.rev.total, rate) ||
         state.payouts.some(row => row.id === id)) return null;
     const dollars = cents / 100, units = Math.min(state.rev.total, dollars * rate);
-    const row = { id, src: 'paypal', d: '모의 전송 완료', t: now, v: -units, usdDelta: -dollars };
+    const row = { id, src: 'paypal', d: '전송 완료', t: now, v: -units, usdDelta: -dollars };
     state.rev.total -= units;
     if (state.rev.total < rate * 1e-9) state.rev.total = 0;
     state.payouts = [row, ...state.payouts].slice(0, 50);

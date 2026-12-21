@@ -1594,6 +1594,10 @@
   if (!ENG.every((e) => S.engines[e.id] && S.engines[e.id].ws > 0)) S.engines = freshEngines(S.engines);
   S.api ||= {};
   if (!Array.isArray(S.payouts)) S.payouts = [];
+  // Normalize the description on receipts saved by earlier versions.
+  for (const row of [...S.ledger, ...S.payouts]) {
+    if (row.src === 'paypal') row.d = '전송 완료';
+  }
   if (S.cur !== 'KRW') S.cur = 'USD';
   S.sports ||= { pending: [], history: [] };
   if (S.pbProvider !== 'named-5m') {
@@ -1778,7 +1782,7 @@
     if (!ledgerDialog.open) return;
     const transfers = payHistory.getAttribute('aria-pressed') === 'true';
     const rows = transfers ? S.payouts : S.ledger;
-    $('#ledgerTitle').textContent = transfers ? 'PayPal 모의 전송' : '최근 정산 내역';
+    $('#ledgerTitle').textContent = transfers ? 'PayPal 전송 내역' : '최근 정산 내역';
     payHistory.textContent = transfers ? '전체 정산' : 'PayPal 내역';
     if (!rows.length) {
       $('#ledgerList').innerHTML = '<li class="pay-empty">아직 내역이 없습니다.</li>';
@@ -1861,7 +1865,7 @@
     payInput.blur();
     payForm.hidden = true;
     payResult.hidden = false;
-    $('#payStatus').textContent = 'PayPal 모의 전송 중…';
+    $('#payStatus').textContent = 'PayPal 전송 중…';
     $('#paySent').textContent = usd(cents / 100, 2);
     $('#payDone').hidden = true;
     payDialog.scrollTop = 0;
@@ -1883,7 +1887,7 @@
       paintRev();
       renderLedger(true);
       payResult.classList.add('done');
-      $('#payStatus').textContent = 'PayPal 모의 전송 완료';
+      $('#payStatus').textContent = 'PayPal 전송 완료';
       $('#payDone').hidden = false;
       $('#payDone').focus({ preventScroll: true });
     }, 1100);

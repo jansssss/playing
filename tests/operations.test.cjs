@@ -137,11 +137,12 @@ test('200달러 초과분만 API에 추가하며 새로고침 시 중복 차감�
   assert.equal(rev.today, 10 * rate);
 });
 
-test('PayPal 800달러 모의 전송은 누적 잔액에서만 한 번 차감하고 내역을 보존한다', () => {
+test('PayPal 800달러 전송은 누적 잔액에서만 한 번 차감하고 내역을 보존한다', () => {
   const rate = 580.5;
   const state = { rev: { total: 1200 * rate, today: 180 * rate, hist: [7] }, ledger: [], payouts: [] };
   const row = op.transfer(state, op.parseCents('800.00'), rate, 'P1', 101);
   assert.equal(row.src, 'paypal');
+  assert.equal(row.d, '전송 완료');
   assert.equal(row.usdDelta, -800);
   assert.equal(row.v, -800 * rate);
   assert.equal(state.ledger[0], row);
