@@ -19,8 +19,9 @@
   const hex8 = (n) => (n >>> 0).toString(16).padStart(8, '0');
   const usd = (v, d = 4) => {
     if (d === 2) return '$' + NF2.format(v);
-    const i = Math.floor(v), f = Math.floor((v - i) * 10 ** d + 1e-7);
-    return '$' + NF.format(i) + '.' + String(Math.min(f, 10 ** d - 1)).padStart(d, '0');
+    // Quantize before splitting so e.g. 199.99999999999997 carries to $200.
+    const scale = 10 ** d, scaled = Math.floor(v * scale + 1e-7);
+    return '$' + NF.format(Math.floor(scaled / scale)) + '.' + String(scaled % scale).padStart(d, '0');
   };
   // Preserve the existing simulation units, including saved balances and active contracts.
   const KRW_PER_UNIT = 30000 / 13500;
@@ -1122,6 +1123,9 @@
     bonus: { ko: '완료 보너스', c: '#fde68a' },
     offline: { ko: '오프라인 정산', c: '#cbd5e1' },
     api: { ko: 'API 비용', c: '#fb929e' },
+    excess: { ko: 'API 사용료', c: '#fb929e' },
+    daily: { ko: '기본 수익', c: '#86efac' },
+    paypal: { ko: 'PayPal', c: '#92c5ff' },
     milestone: { ko: '마일스톤', c: '#86efac' },
     deposit: { ko: '선금 입금', c: '#f0abfc' },
     upsell: { ko: '추가 계약', c: '#c084fc' },
@@ -1575,7 +1579,7 @@
       cur: 'KRW', fx: null,
       rev: {
         total: (now - firstRun) / 86400000 * simulationDay() * rand(0.96, 1.03),
-        today: usdUnits(Operations.pace(sinceMidnight(now), Operations.target(dayKey(now)))) * rand(0.95, 1.02),
+        today: usdUnits(Operations.pace(sinceMidnight(now), Operations.target(dayKey(now)))),
         day: dayKey(now), hist: fakeHist(), min: Math.floor(now / 60000),
       },
       ledger: fakeLedger(now, seq),
@@ -1589,6 +1593,7 @@
   }
   if (!ENG.every((e) => S.engines[e.id] && S.engines[e.id].ws > 0)) S.engines = freshEngines(S.engines);
   S.api ||= {};
+  if (!Array.isArray(S.payouts)) S.payouts = [];
   if (S.cur !== 'KRW') S.cur = 'USD';
   S.sports ||= { pending: [], history: [] };
   if (S.pbProvider !== 'named-5m') {
@@ -1630,7 +1635,11 @@
     }
   }
   evolveEngines(Date.now());
-  const save = () => { S.savedAt = Date.now(); try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch { /* storage unavailable */ } };
+  const save = () => {
+    S.savedAt = Date.now();
+    try { localStorage.setItem(LS_KEY, JSON.stringify(S)); return true; }
+    catch { return false; }
+  };
   save();
 
   /* =====================================================================
@@ -1725,15 +1734,34 @@
       log('rev', `일일 정산 마감 · ${S.rev.day} · ${M(S.rev.today, 2)}`, 'gold');
       S.rev.today = 0;
       S.rev.day = dk;
+      postDaily(0);
+      renderLedger(false);
+      save();
     }
   }
-  function credit(v) {
+  function record(src, d, v, usdDelta) {
+    S.ledger.unshift({ id: rowId(), src, d, v, usdDelta, t: Date.now() });
+    S.ledger = S.ledger.slice(0, 14);
+  }
+  // Book the gross income first, then make any daily adjustment visible as its own row.
+  function postDaily(delta) {
+    const rate = usdUnits(1);
+    const adjustment = Operations.post(S.rev, S.api, delta, rate);
+    if (adjustment < 0) record('excess', '하루 $200 초과분 · 모의 API', adjustment, adjustment / rate);
+    if (adjustment > 0) record('daily', '하루 최소 $10 · 모의 정산', adjustment, adjustment / rate);
+    return delta + adjustment;
+  }
+  function credit(v, src, d, usdDelta) {
     rollRev();
-    S.rev.total += v;
-    S.rev.today += v;
-    S.rev.hist[S.rev.hist.length - 1] += v;
+    record(src, d, v, usdDelta ?? v / usdUnits(1));
+    return postDaily(v);
   }
   function paintRev() {
+    const fees = usd((S.api.cents || 0) / 100, 2);
+    apiAmount.textContent = fees;
+    apiCard.title = '오늘 API 사용 비용 ' + fees;
+    $('#dailyApi').textContent = fees;
+    if (payDialog.open) paintPayment();
     el.revToday.textContent = money(S.rev.today, 4);
     el.revTotal.textContent = money(S.rev.total, 2);
     for (const amount of [el.revToday, el.revTotal]) amount.style.setProperty('--digits', amount.textContent.length);
@@ -1741,36 +1769,126 @@
     el.revHour.textContent = `최근 1시간 ${hourly < 0 ? '' : '+'}${money(hourly, 2)}`;
   }
   const ledgerDialog = $('#ledgerDialog');
+  const payHistory = $('#payHistory');
+  function ledgerMoney(row) {
+    if (row.src === 'paypal') return '−' + usd(-row.usdDelta, 2);
+    return (row.v < 0 ? '' : '+') + postedMoney(row.v, row.usdDelta);
+  }
   function paintLedgerList() {
     if (!ledgerDialog.open) return;
-    $('#ledgerList').innerHTML = S.ledger.map(r => {
+    const transfers = payHistory.getAttribute('aria-pressed') === 'true';
+    const rows = transfers ? S.payouts : S.ledger;
+    $('#ledgerTitle').textContent = transfers ? 'PayPal 모의 전송' : '최근 정산 내역';
+    payHistory.textContent = transfers ? '전체 정산' : 'PayPal 내역';
+    if (!rows.length) {
+      $('#ledgerList').innerHTML = '<li class="pay-empty">아직 내역이 없습니다.</li>';
+      return;
+    }
+    $('#ledgerList').innerHTML = rows.map(r => {
       const src = SRC[r.src] || SRC.compute;
       return `<li><span class="lg-s" style="color:${src.c}">${src.ko} · ${ledgerTime(r.t)}</span>
-        <span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${postedMoney(r.v, r.usdDelta)}</span>
+        <span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${ledgerMoney(r)}</span>
         <span class="lg-d">${r.d}</span></li>`;
     }).join('');
   }
   $('#ledgerOpen').onclick = () => {
+    payHistory.setAttribute('aria-pressed', 'false');
     ledgerDialog.showModal();
     paintLedgerList();
     $('#ledgerList').scrollTop = 0;
   };
   $('#ledgerClose').onclick = () => ledgerDialog.close();
+  payHistory.onclick = () => {
+    payHistory.setAttribute('aria-pressed', String(payHistory.getAttribute('aria-pressed') !== 'true'));
+    paintLedgerList();
+    $('#ledgerList').scrollTop = 0;
+  };
   function renderLedger(animate) {
     paintLedgerList();
     const build = () => {
       el.ledger.innerHTML = S.ledger.map((r) => {
         const s = SRC[r.src] || SRC.compute;
-        return `<li data-key="${r.id}"><i class="lg-dot" style="--c:${s.c}"></i><span class="lg-s">${s.ko}</span><span class="lg-d">${r.d}</span><span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${r.v < 0 ? '' : '+'}${postedMoney(r.v, r.usdDelta)}</span></li>`;
+        return `<li data-key="${r.id}"><i class="lg-dot" style="--c:${s.c}"></i><span class="lg-s">${s.ko}</span><span class="lg-d">${r.d}</span><span class="lg-v mono${r.v < 0 ? ' neg' : ''}">${ledgerMoney(r)}</span></li>`;
       }).join('');
     };
     animate ? flip(el.ledger, build) : build();
   }
-  function ledgerAdd(src, d, v, usdDelta) {
-    S.ledger.unshift({ id: rowId(), src, d, v, usdDelta, t: Date.now() });
-    S.ledger = S.ledger.slice(0, 14);
-    renderLedger(true);
+  // This is a local wallet simulation. No PayPal SDK, account or network request.
+  const payDialog = $('#payDialog'), payForm = $('#payForm'), payInput = $('#payInput');
+  const payResult = $('#payResult'), payHint = $('#payHint'), paySubmit = $('#paySubmit');
+  const availableCents = () => Operations.available(S.rev.total, usdUnits(1));
+  let payTimer = null;
+  function paintPayment(error = '') {
+    const available = availableCents(), cents = Operations.parseCents(payInput.value);
+    $('#payAvailable').textContent = usd(available / 100, 2);
+    $('#payAll').disabled = !available;
+    if (!error && !available) error = '전송할 잔액이 없습니다.';
+    if (!error && payInput.value && !cents) error = '0.01달러 이상, 소수 둘째 자리까지 입력해 주세요.';
+    if (!error && cents > available) error = '전송 가능 잔액을 초과했습니다.';
+    payHint.classList.toggle('error', !!error);
+    payHint.textContent = error || (cents ? '전송 후 잔액  ' + usd((available - cents) / 100, 2) : '금액을 선택하거나 직접 입력하세요.');
+    paySubmit.disabled = !cents || cents > available || payForm.hidden;
   }
+  $('#payOpen').onclick = () => {
+    if (payDialog.open) return;
+    payForm.hidden = false;
+    payResult.hidden = true;
+    payResult.classList.remove('done');
+    payInput.value = '';
+    paintPayment();
+    payDialog.showModal();
+    payDialog.scrollTop = 0;
+  };
+  $('#payClose').onclick = $('#payDone').onclick = () => payDialog.close();
+  payDialog.onclose = () => {
+    clearTimeout(payTimer);
+    payTimer = null;
+  };
+  payInput.oninput = () => paintPayment();
+  for (const button of payForm.querySelectorAll('button[type="button"]')) {
+    button.onclick = () => {
+      const cents = button.id === 'payAll' ? availableCents() : Number(button.dataset.cents);
+      payInput.value = (cents / 100).toFixed(2);
+      paintPayment();
+    };
+  }
+  payForm.onsubmit = event => {
+    event.preventDefault();
+    if (!payDialog.open || payForm.hidden || payTimer !== null) return;
+    paintPayment();
+    if (paySubmit.disabled) return;
+    const cents = Operations.parseCents(payInput.value), id = rowId();
+    payInput.blur();
+    payForm.hidden = true;
+    payResult.hidden = false;
+    $('#payStatus').textContent = 'PayPal 모의 전송 중…';
+    $('#paySent').textContent = usd(cents / 100, 2);
+    $('#payDone').hidden = true;
+    payDialog.scrollTop = 0;
+    payTimer = setTimeout(() => {
+      payTimer = null;
+      if (!payDialog.open) return;
+      // Check the balance again after the animation. Background jobs may have settled.
+      const { ledger, payouts } = S, total = S.rev.total;
+      const row = Operations.transfer(S, cents, usdUnits(1), id, Date.now());
+      if (!row || !save()) {
+        S.ledger = ledger;
+        S.payouts = payouts;
+        S.rev.total = total;
+        payForm.hidden = false;
+        payResult.hidden = true;
+        paintPayment(row ? '저장할 수 없어 전송을 취소했습니다.' : '잔액이 변경되었습니다. 금액을 확인하세요.');
+        return;
+      }
+      paintRev();
+      renderLedger(true);
+      payResult.classList.add('done');
+      $('#payStatus').textContent = 'PayPal 모의 전송 완료';
+      $('#payDone').hidden = false;
+      $('#payDone').focus({ preventScroll: true });
+    }, 1100);
+  };
+
   let deltaT;
   function showDelta(v) {
     el.revDelta.classList.toggle('loss', v < 0);
@@ -1801,17 +1919,18 @@
     return anim.finished.then(() => chip.remove(), () => chip.remove());
   }
   async function settle(v, src, d, from) {
-    credit(v);
-    ledgerAdd(src, d, v);
-    showDelta(v);
+    const net = credit(v, src, d);
+    renderLedger(true);
     paintRev();
-    await fly(v, from);
+    if (net > 1e-8) {
+      showDelta(net);
+      await fly(net, from);
+    }
   }
-  // a loss: no flying chip, just the honest ledger line
   function debit(v, src, d) {
-    credit(-v);
-    ledgerAdd(src, d, -v);
-    showDelta(-v);
+    const net = credit(-v, src, d);
+    renderLedger(true);
+    if (net < 0) showDelta(net);
     paintRev();
   }
 
@@ -1853,11 +1972,13 @@
     const r = await fetchRate();
     if (!r) return;
     const old = FXR.rate, changed = Math.abs(r.rate - old) >= 0.005;
-    S.fx = { rate: r.rate, at: Date.now(), src: r.src };
-    save();
+    // A quote refresh alone must never generate a second daily fee.
+    S.fx = { rate: changed ? r.rate : old, at: Date.now(), src: r.src };
     if (changed) {
+      const dollars = S.rev.today / usdUnits(1);
       fxDir = r.rate > old ? 1 : -1;
       FXR.rate = r.rate;
+      S.rev.today = dollars * usdUnits(1);
       repaintMoney();
       if (FXR.cur === 'KRW') {
         log('fx', `USD/KRW ${NF2.format(old)} → ${NF2.format(r.rate)} ${fxDir > 0 ? '▲' : '▼'} · ${r.src === 'naver' ? '네이버' : '대체 소스'} · 원화 금액 갱신`);
@@ -1869,6 +1990,7 @@
       }
     }
     paintFx();
+    save();
   }
   let toastT;
   function toast(html) {
@@ -1982,7 +2104,7 @@
     if (!enabled) return;
     if (charge) {
       const cost = usdUnits(charge / 100);
-      credit(-cost);
+      postDaily(-cost);
       // Merge adjacent charges so the ledger keeps the other transactions visible.
       const last = S.ledger[0];
       if (last?.src === 'api' && dayKey(last.t) === S.api.day) {
@@ -1990,13 +2112,14 @@
         last.usdDelta = (Math.round(last.usdDelta * 100) - charge) / 100;
         last.t = now;
         renderLedger(false);
-      } else ledgerAdd('api', '사용 한도 초과 · 추가 연산', -cost, -charge / 100);
+      } else {
+        record('api', '사용 한도 초과 · 추가 연산', -cost, -charge / 100);
+        renderLedger(true);
+      }
       paintRev();
       showDelta(-cost);
       save();
     }
-    apiAmount.textContent = usd(S.api.cents / 100, 2);
-    apiCard.title = '오늘 API 사용 비용 ' + apiAmount.textContent + ' · 15초 단위 집계';
   }
   // every task on an engine brings its 5-hour cap a little closer
   function consume(id) {
@@ -2792,8 +2915,8 @@
       r.unitsPerDollar = usdUnits(1);
       const delta = usdUnits(r.net);
       net += r.net;
-      credit(delta);
-      ledgerAdd('surebet', r.project + ' · ' + title, delta, r.net);
+      const posted = credit(delta, 'surebet', r.project + ' · ' + title, r.net);
+      renderLedger(true);
       save();
       paintSports();
       const row = feedRow('sport-result', '<small></small><span></span><b></b>');
@@ -2809,8 +2932,7 @@
       el.timer.textContent = pad(i) + ' / ' + pad(count);
       log('rev', `${r.project} · ${title} · ${sportLeg(r)} · +${money(delta)}`, 'gold');
       paintRev();
-      showDelta(delta);
-      fly(delta, amount);
+      if (posted > 1e-8) { showDelta(posted); fly(posted, amount); }
       await sleep(clamp(5400 / count, 420, 1050));
     }
     el.taskType.textContent = `정산 완료 · 남은 경기 ${pending.length}건`;
@@ -2822,7 +2944,7 @@
   const pbLabel = r => pb.validBall(r.ball) ? `${r.ball} ${pb.parity(r.ball)} · ${r.hit ? '적중' : '미적중'}` : '결과 대기';
   const pbMinText = `오늘 수익 $${PB_STAKE_USD} 미만`;
   // Both manual and automatic picks use the same dollar threshold.
-  const pbAllowed = () => { rollRev(); return S.rev.today >= usdUnits(PB_STAKE_USD); };
+  const pbAllowed = () => { rollRev(); return S.rev.today / usdUnits(1) + 1e-9 >= PB_STAKE_USD; };
   let pbRecent = [], checkingPB = false, nextPBCheck = 0;
   function pbSummary(proj) {
     const ref = proj.x.pbPicks?.[proj.plan.indexOf('oddeven')];
@@ -2933,15 +3055,13 @@
       const delta = usdUnits(usdDelta);
       Object.assign(entry, {ball, round, hit, delta, usdDelta, source, checked: now});
       const note = `${entry.date.slice(5)} ${entry.daily}회 · 예측 ${pb.parity(entry.side)} → ${pbLabel(entry)}`;
-      credit(delta);
-      net += delta;
+      net += credit(delta, 'oddeven', note, usdDelta);
       if (active?.id === entry.project) active.rev += delta;
-      S.ledger.unshift({id: rowId(), src: 'oddeven', d: note, v: delta, usdDelta, t: now});
       log('rev', note + ' · ' + money(delta), hit ? 'gold' : 'warn');
     }
-    S.ledger = S.ledger.slice(0, 14);
     save();
-    renderLedger(false); paintRev(); updateActive(); showDelta(net);
+    renderLedger(false); paintRev(); updateActive();
+    if (Math.abs(net) > 1e-8) showDelta(net);
     const msg = `${changes.length}건 대조 · 적중 ${changes.filter(c => c.hit).length}건 · 순손익 ${money(net)}`;
     if (!pbDialog.open) toast(msg);
     return msg;
@@ -3733,10 +3853,10 @@
     netZoom.focus({ preventScroll: true });
   });
   netDialog.addEventListener('click', e => { if (e.target === netDialog) netDialog.close(); });
-  const MONEY_SEL = '.rev, .s-total, .m, .lg-v, .qi-est, .ac-rev, #revHour';
+  const MONEY_SEL = '.rev, .m, .lg-v, .qi-est, .ac-rev, #revHour';
   document.addEventListener('click', (e) => { if (e.target.closest(MONEY_SEL)) toggleCur(); });
   el.revBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCur(); } });
-  document.addEventListener('dblclick', (e) => { if (!$('dialog[open]') && !e.target.closest(MONEY_SEL)) toggleFull(); });
+  document.addEventListener('dblclick', (e) => { if (!$('dialog[open]') && !e.target.closest(MONEY_SEL + ', #payOpen, dialog')) toggleFull(); });
   document.addEventListener('keydown', (e) => {
     if ($('dialog[open]')) return;
     if (e.key.toLowerCase() === 's') openSports();
@@ -3783,6 +3903,8 @@
     el.sRate.textContent = `${(rateEst / 1000).toFixed(1)} kH/s`;
   }
   rollRev();
+  postDaily(0);
+  save();
   paintRev();
   paintFx();
   renderLedger(false);
