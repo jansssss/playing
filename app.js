@@ -1976,6 +1976,7 @@
     if (currentEngine && (currentEngine === 'api' ? !enabled : isWaiting(currentEngine))) {
       const next = pickEngine();
       currentEngine = next.id;
+      graph.engine(next.name);
       el.engine.innerHTML = `<span class="e-dot" style="--c:${next.c1}"></span>${next.name}`;
     }
     if (!enabled) return;
@@ -2171,19 +2172,14 @@
   };
 
   /* =====================================================================
-   * agent network — nodes link up until the panel is full = project done
+   * Agent network and sourcing radar
    * ===================================================================== */
   const graph = (() => {
     const cv = el.net, g = cv.getContext('2d');
-    const PAD = 16;
-    let W = 0, H = 0, dpr = 1;
-    let nodes = [], N = 1, shown = 1, target = 1, majors = [], infos = [], links = 0, maxDepth = 1;
-    let curCat = 'math', projId = '', lastReveal = 0, mode = 'grow', modeT = 0, hubPulse = -1e9, lastDom = 0;
-    const packets = [];
+    const flow = AgentFlow.create($('#netFlow'));
+    let W = 0, H = 0, dpr = 1, modeT = 0, total = 1;
     let dots = [], blips = [], scanReq = 0;
-    const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-    const RGB = { hub: [232, 237, 244], gold: [245, 200, 106], scout: [240, 171, 252], ok: [74, 222, 128], mute: [100, 116, 139] };
-    for (const k in CAT) RGB[k] = hexRgb(CAT[k].c);
+    const RGB = { scout: [240, 171, 252], ok: [74, 222, 128], mute: [100, 116, 139] };
     const sprite = {};
     for (const k in RGB) {
       const [r, gg, b] = RGB[k], s = 64, c = document.createElement('canvas');
@@ -2203,311 +2199,7 @@
       W = r.width; H = r.height;
       if (W && H) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     }
-    const X = (nd) => PAD + nd.x * (W - 2 * PAD), Y = (nd) => PAD + nd.y * (H - 2 * PAD);
-
-    // Poisson-disk growth from a hub (Bridson), biased to the newest points so it grows in tendrils
-    function build(nTasks) {
-      measure();
-      const w = Math.max(80, W - 2 * PAD), h = Math.max(80, H - 2 * PAD), area = w * h;
-      const want = clamp(Math.round(area / 2300), 48, 240);
-      const r = Math.max(14, Math.sqrt((0.67 * area) / want));
-      const cell = r / Math.SQRT2, gw = Math.ceil(w / cell) + 1, gh = Math.ceil(h / cell) + 1;
-      const grid = new Int32Array(gw * gh).fill(-1);
-      const pts = [], par = [], act = [];
-      const add = (x, y, p) => { const i = pts.length; pts.push([x, y]); par.push(p); grid[((y / cell) | 0) * gw + ((x / cell) | 0)] = i; act.push(i); };
-      add(w * rand(0.38, 0.62), h * rand(0.38, 0.62), -1);
-      while (act.length) {
-        const ai = act.length - 1 - Math.floor(Math.pow(Math.random(), 2.2) * act.length);
-        const i = act[ai];
-        let ok = false;
-        for (let k = 0; k < 26 && !ok; k++) {
-          const a = Math.random() * Math.PI * 2, d = r * (1 + Math.random() * 0.75);
-          const x = pts[i][0] + Math.cos(a) * d, y = pts[i][1] + Math.sin(a) * d;
-          if (x < 0 || y < 0 || x > w || y > h) continue;
-          const cx = (x / cell) | 0, cy = (y / cell) | 0;
-          let free = true;
-          for (let yy = Math.max(0, cy - 2); yy <= Math.min(gh - 1, cy + 2) && free; yy++) {
-            for (let xx = Math.max(0, cx - 2); xx <= Math.min(gw - 1, cx + 2); xx++) {
-              const j = grid[yy * gw + xx];
-              if (j < 0) continue;
-              const dx = pts[j][0] - x, dy = pts[j][1] - y;
-              if (dx * dx + dy * dy < r * r) { free = false; break; }
-            }
-          }
-          if (free) { add(x, y, i); ok = true; }
-        }
-        if (!ok) act.splice(ai, 1);
-      }
-      nodes = pts.map(([x, y], i) => ({ x: x / w, y: y / h, p: par[i], d: 0, born: 0, cat: 'math', major: -1, link: -1, kids: [] }));
-      maxDepth = 1;
-      for (let i = 1; i < nodes.length; i++) {
-        const nd = nodes[i];
-        nd.d = nodes[nd.p].d + 1;
-        maxDepth = Math.max(maxDepth, nd.d);
-        nodes[nd.p].kids.push(i);
-        if (i > 2 && Math.random() < 0.45) {
-          let best = -1, bd = Infinity;
-          for (let j = 0; j < i; j++) {
-            if (j === nd.p) continue;
-            const dx = (nodes[j].x - nd.x) * w, dy = (nodes[j].y - nd.y) * h, dd = dx * dx + dy * dy;
-            if (dd < bd) { bd = dd; best = j; }
-          }
-          if (best >= 0 && bd < (r * 1.9) ** 2) nd.link = best;
-        }
-      }
-      N = nodes.length;
-      majors = Array.from({ length: nTasks }, (_, i) => Math.max(1, Math.round(((i + 1) / nTasks) * (N - 1))));
-      for (let i = 1; i < majors.length; i++) if (majors[i] <= majors[i - 1]) majors[i] = Math.min(N - 1, majors[i - 1] + 1);
-      majors.forEach((m, i) => { nodes[m].major = i; });
-      shown = 1; target = 1; links = 0;
-      nodes[0].born = performance.now();
-      nodes[0].cat = 'hub';
-      packets.length = 0;
-    }
-
-    function reveal(now, instant) {
-      if (shown >= N) return;
-      const nd = nodes[shown];
-      nd.born = instant ? now - 4000 : now;
-      const info = nd.major >= 0 ? infos[nd.major] : null;
-      nd.cat = info ? info.cat : curCat;
-      if (nd.link >= 0) links++;
-      shown++;
-    }
-    function revealTo(t) { const now = performance.now(); target = Math.max(target, t); while (shown < target) reveal(now, true); }
-
-    function rebuild() {
-      const nt = majors.length, saved = infos.slice(), doneTasks = saved.filter(Boolean).length, f = (shown - 1) / Math.max(1, N - 1);
-      build(nt);
-      infos = saved;
-      let t = Math.max(doneTasks ? majors[doneTasks - 1] + 1 : 1, Math.round(f * (N - 1)) + 1);
-      if (doneTasks < nt) t = Math.min(t, majors[doneTasks]);
-      revealTo(Math.min(N, t));
-    }
-    new ResizeObserver(() => {
-      const ow = W, oh = H;
-      measure();
-      if (!nodes.length || mode !== 'grow') return;
-      if (!ow || !oh) { if (W && H) rebuild(); return; }
-      if (Math.abs(Math.log((W / H) / (ow / oh))) > 0.25 || Math.abs(Math.log((W * H) / (ow * oh))) > 0.45) rebuild();
-    }).observe(cv);
-
-    function spawnAmbient() {
-      if (shown < 3) return;
-      const i = 1 + ((Math.random() * (shown - 1)) | 0), path = [i];
-      let k = i;
-      const len = randInt(1, 4);
-      if (Math.random() < 0.62) {
-        for (let s = 0; s < len && nodes[k].p >= 0; s++) { k = nodes[k].p; path.push(k); }
-      } else {
-        for (let s = 0; s < len; s++) { const kids = nodes[k].kids.filter((c) => c < shown); if (!kids.length) break; k = pick(kids); path.push(k); }
-      }
-      if (path.length > 1) packets.push({ path, seg: 0, t: 0, speed: rand(1.1, 2.4), col: nodes[i].cat === 'hub' ? 'math' : nodes[i].cat, pay: false });
-    }
-
-    function draw(now) {
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.clearRect(0, 0, W, H);
-      let alpha = 1;
-      if (mode === 'fade') alpha = Math.max(0, 1 - (now - modeT) / 650);
-      else if (mode === 'blank') alpha = 0;
-      if (alpha <= 0) return;
-      g.globalAlpha = alpha;
-      const hub = nodes[0], hx = X(hub), hy = Y(hub);
-      const halo = g.createRadialGradient(hx, hy, 0, hx, hy, Math.max(W, H) * 0.55);
-      halo.addColorStop(0, 'rgba(54,205,223,0.14)');
-      halo.addColorStop(0.48, 'rgba(78,100,230,0.07)');
-      halo.addColorStop(1, 'rgba(129,140,248,0)');
-      g.fillStyle = halo;
-      g.fillRect(0, 0, W, H);
-
-      const sw = mode === 'sweep' || mode === 'hold' ? ((now - modeT) / 1000) * (maxDepth + 3) : -1;
-
-      // Tilted orbits behind the mesh. Each travelling light follows its own ellipse.
-      const tau = Math.PI * 2, radius = Math.min(W, H) * 0.43;
-      g.save();
-      g.translate(hx, hy);
-      for (let j = 0; j < 3; j++) {
-        const rx = radius * (0.65 + j * 0.22), ry = rx * 0.52;
-        const phase = now / (3800 + j * 1700) + j * 2.2;
-        g.rotate(1.05);
-        g.lineWidth = 0.8;
-        g.strokeStyle = 'rgba(115,183,250,.13)';
-        g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, tau); g.stroke();
-        g.strokeStyle = 'rgba(120,222,255,.46)';
-        g.beginPath(); g.ellipse(0, 0, rx, ry, 0, phase - 0.24, phase); g.stroke();
-        const x = rx * Math.cos(phase), y = ry * Math.sin(phase);
-        g.drawImage(sprite.math, x - 9, y - 9, 18, 18);
-        g.fillStyle = '#defaff';
-        g.beginPath(); g.arc(x, y, 1.4, 0, tau); g.fill();
-      }
-      g.restore();
-
-      // The most recent verified stages connect directly to the hub.
-      g.save();
-      g.globalCompositeOperation = 'lighter';
-      let routes = 0;
-      for (let j = majors.length - 1; j >= 0 && routes < 5; j--) {
-        const idx = majors[j], nd = nodes[idx];
-        if (!infos[j] || idx >= shown) continue;
-        const dx = X(nd) - hx, dy = Y(nd) - hy, bend = j % 2 ? 0.23 : -0.23;
-        const cx = hx + dx / 2 - dy * bend, cy = hy + dy / 2 + dx * bend;
-        const tint = ['#48e6d2', '#70adff', '#b19aff'][j % 3];
-        g.globalAlpha = alpha * (0.54 - routes++ * 0.08);
-        g.strokeStyle = tint;
-        g.lineWidth = 1.2;
-        g.beginPath(); g.moveTo(hx, hy); g.quadraticCurveTo(cx, cy, hx + dx, hy + dy); g.stroke();
-        for (let k = 0; k < 9; k++) {
-          const f = (now / (2600 + j * 95) + j * 0.37 + k * 0.013) % 1;
-          const offset = 2 * f * (1 - f) * bend;
-          g.globalAlpha = alpha * (1 - k / 9) * Math.sin(f * Math.PI);
-          g.fillStyle = k ? tint : '#ffffff';
-          g.beginPath(); g.arc(hx + dx * f - dy * offset, hy + dy * f + dx * offset, 1.9 - k * 0.15, 0, tau); g.fill();
-        }
-      }
-      g.restore();
-
-      // mesh cross-links (one dashed pass)
-      g.setLineDash([2, 4]);
-      g.lineWidth = 1;
-      g.strokeStyle = sw >= 0 ? 'rgba(232,237,244,0.16)' : 'rgba(148,163,184,0.11)';
-      g.beginPath();
-      for (let i = 2; i < shown; i++) {
-        const nd = nodes[i];
-        if (nd.link < 0 || now - nd.born < 600) continue;
-        const ln = nodes[nd.link];
-        g.moveTo(X(nd), Y(nd));
-        g.lineTo(X(ln), Y(ln));
-      }
-      g.stroke();
-      g.setLineDash([]);
-
-      // tree edges (grow from parent to child)
-      for (let i = 1; i < shown; i++) {
-        const nd = nodes[i], pa = nodes[nd.p], age = now - nd.born, gk = Math.min(1, age / 360);
-        const [r, gg, b] = RGB[nd.cat] || RGB.math;
-        let a = 0.34 + (age < 1400 ? 0.5 * (1 - age / 1400) : 0) + (nd.major >= 0 ? 0.1 : 0);
-        if (sw >= 0 && nd.d <= sw) a = Math.max(a, 0.85 - Math.min(0.5, (sw - nd.d) * 0.07));
-        const x1 = X(pa), y1 = Y(pa), x2 = X(nd), y2 = Y(nd);
-        g.strokeStyle = `rgba(${r},${gg},${b},${a.toFixed(3)})`;
-        g.lineWidth = nd.major >= 0 ? 1.3 : 1;
-        g.beginPath();
-        g.moveTo(x1, y1);
-        g.lineTo(x1 + (x2 - x1) * gk, y1 + (y2 - y1) * gk);
-        g.stroke();
-      }
-
-      // packets
-      for (const pk of packets) {
-        if (pk.wait) continue;
-        const A = nodes[pk.path[pk.seg]], B = nodes[pk.path[pk.seg + 1]];
-        const e = pk.t < 0.5 ? 2 * pk.t * pk.t : 1 - Math.pow(-2 * pk.t + 2, 2) / 2;
-        const x = X(A) + (X(B) - X(A)) * e, y = Y(A) + (Y(B) - Y(A)) * e;
-        const s = pk.pay ? 20 : 11;
-        const trail = Math.max(0, e - (pk.pay ? 0.52 : 0.26));
-        g.strokeStyle = pk.pay ? 'rgba(255,204,94,.9)' : 'rgba(163,229,255,.6)';
-        g.lineWidth = pk.pay ? 2.3 : 1.2;
-        g.beginPath(); g.moveTo(X(A) + (X(B) - X(A)) * trail, Y(A) + (Y(B) - Y(A)) * trail);
-        g.lineTo(x, y); g.stroke();
-        g.drawImage(sprite[pk.col], x - s / 2, y - s / 2, s, s);
-        g.fillStyle = pk.pay ? '#fff4c9' : 'rgba(255,255,255,.85)';
-        g.beginPath();
-        g.arc(x, y, pk.pay ? 2.2 : 1.15, 0, Math.PI * 2);
-        g.fill();
-      }
-
-      // nodes
-      for (let i = 1; i < shown; i++) {
-        const nd = nodes[i], age = now - nd.born;
-        const s = clamp((age - 260) / 320, 0, 1);
-        if (s <= 0) continue;
-        const k = s < 1 ? 1 + Math.sin(s * Math.PI) * 0.6 : 1;
-        const x = X(nd), y = Y(nd), [r, gg, b] = RGB[nd.cat] || RGB.math;
-        const lit = sw >= 0 && Math.abs(nd.d - sw) < 1.2;
-        if (nd.major >= 0) {
-          const z = (36 + 5 * Math.sin(now / 580 + i)) * k;
-          g.drawImage(sprite[nd.cat] || sprite.math, x - z / 2, y - z / 2, z, z);
-          g.fillStyle = lit ? '#ffffff' : `rgb(${r},${gg},${b})`;
-          g.beginPath(); g.arc(x, y, 3.3 * k, 0, Math.PI * 2); g.fill();
-          g.strokeStyle = `rgba(${r},${gg},${b},.5)`;
-          g.lineWidth = 1;
-          g.beginPath(); g.arc(x, y, 7 * k, 0, Math.PI * 2); g.stroke();
-        } else {
-          if (lit || nd.kids.length > 1) g.drawImage(sprite[nd.cat] || sprite.math, x - 9, y - 9, 18, 18);
-          g.fillStyle = lit ? 'rgba(255,255,255,.95)' : `rgba(${r},${gg},${b},.9)`;
-          g.beginPath(); g.arc(x, y, (lit ? 2.4 : 1.8) * k, 0, Math.PI * 2); g.fill();
-        }
-        if (age > 260 && age < 1100) {
-          const q = (age - 260) / 840;
-          g.strokeStyle = `rgba(${r},${gg},${b},${((1 - q) * 0.55).toFixed(3)})`;
-          g.lineWidth = 1;
-          g.beginPath(); g.arc(x, y, 2 + q * (nd.major >= 0 ? 22 : 12), 0, Math.PI * 2); g.stroke();
-        }
-      }
-
-      // newest node: frontier marker
-      if (shown > 1 && mode === 'grow') {
-        const nd = nodes[shown - 1], x = X(nd), y = Y(nd);
-        g.strokeStyle = 'rgba(232,237,244,.35)';
-        g.lineWidth = 1;
-        g.beginPath(); g.arc(x, y, 5.5 + Math.sin(now / 240) * 1.5, 0, Math.PI * 2); g.stroke();
-      }
-
-      // labels on the latest major nodes — skipped where they would collide
-      g.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
-      g.textBaseline = 'middle';
-      g.textAlign = 'left';
-      const hubW = g.measureText(projId).width;
-      const boxes = [[hx - 18, hy - 18, 36, 36], [hx - hubW / 2 - 4, hy - 30, hubW + 8, 16]];
-      const hit = (b) => boxes.some((o) => b[0] < o[0] + o[2] && b[0] + b[2] > o[0] && b[1] < o[1] + o[3] && b[1] + b[3] > o[1]);
-      const maxLabels = W * H > 160000 ? 4 : 3;
-      let shownLabels = 0;
-      for (let m = majors.length - 1; m >= 0 && shownLabels < maxLabels; m--) {
-        const idx = majors[m], nd = nodes[idx], info = infos[m];
-        if (idx >= shown || !info || now - nd.born < 500) continue;
-        const x = X(nd), y = Y(nd), txt = `${info.key} ${info.hash.slice(0, 6)}`, tw = g.measureText(txt).width;
-        let bx = x + 11;
-        if (bx + tw > W - 4) bx = x - 11 - tw;
-        const box = [bx - 3, y - 8, tw + 6, 16];
-        if (bx < 4 || hit(box)) continue;
-        boxes.push(box);
-        g.fillStyle = 'rgba(7,14,25,.84)';
-        g.fillRect(...box);
-        g.fillStyle = `rgba(214,222,235,${(0.72 - shownLabels * 0.12).toFixed(2)})`;
-        g.fillText(txt, bx, y);
-        shownLabels++;
-      }
-
-      // hub
-      g.drawImage(sprite.agent, hx - 38, hy - 38, 76, 76);
-      g.strokeStyle = '#76f1e2';
-      g.lineWidth = 1.6;
-      for (let j = 0; j < 3; j++) {
-        const angle = now / 1500 + j * tau / 3;
-        g.beginPath(); g.arc(hx, hy, 16, angle, angle + 1.3); g.stroke();
-      }
-      g.lineWidth = 1;
-      g.fillStyle = '#eef2f8';
-      g.beginPath(); g.arc(hx, hy, 4.6, 0, Math.PI * 2); g.fill();
-      g.setLineDash([3, 5]);
-      g.lineDashOffset = -now / 70;
-      g.strokeStyle = 'rgba(232,237,244,.4)';
-      g.beginPath(); g.arc(hx, hy, 12, 0, Math.PI * 2); g.stroke();
-      g.setLineDash([]);
-      const pa = now - hubPulse;
-      if (pa < 1000) {
-        const q = pa / 1000;
-        g.strokeStyle = `rgba(245,200,106,${((1 - q) * 0.75).toFixed(3)})`;
-        g.lineWidth = 1.5;
-        g.beginPath(); g.arc(hx, hy, 8 + q * 30, 0, Math.PI * 2); g.stroke();
-        g.lineWidth = 1;
-      }
-      g.textAlign = 'center';
-      g.fillStyle = 'rgba(214,222,235,.55)';
-      g.fillText(projId, hx, hy - 26);
-      g.globalAlpha = 1;
-    }
-
+    new ResizeObserver(measure).observe(cv);
     // sourcing radar: incoming requests flare as the sweep passes, gigs under review pulse
     function drawScan(now) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2596,60 +2288,33 @@
       g.globalAlpha = 1;
     }
 
-    let last = performance.now();
     function frame(now) {
+      if (cv.hidden) return;
+      if (!document.hidden && W && H) drawScan(now);
       requestAnimationFrame(frame);
-      const dt = Math.min(0.06, (now - last) / 1000);
-      last = now;
-      if (document.hidden || !W || !H) return;
-      if (mode === 'scan') { drawScan(now); return; }
-      if (!nodes.length) return;
-      if (shown < target) {
-        const behind = target - shown, gap = behind > 12 ? 14 : behind > 4 ? 60 : 150;
-        if (now - lastReveal > gap) { reveal(now); lastReveal = now; }
-      }
-      if (mode === 'grow' && packets.length < clamp(shown / 5, 6, 34) && Math.random() < 0.2) spawnAmbient();
-      for (let i = packets.length - 1; i >= 0; i--) {
-        const pk = packets[i];
-        if (pk.wait) {
-          const head = nodes[pk.path[0]];
-          if (pk.path[0] < shown && now - head.born > 420) pk.wait = false;
-          continue;
-        }
-        pk.t += dt * pk.speed;
-        while (pk.t >= 1) { pk.t -= 1; pk.seg++; }
-        if (pk.seg >= pk.path.length - 1) {
-          if (pk.pay) hubPulse = now;
-          packets.splice(i, 1);
-        }
-      }
-      draw(now);
-      if (now - lastDom > 250) {
-        lastDom = now;
-        const pct = Math.floor(((shown - 1) / Math.max(1, N - 1)) * 100);
-        el.netCount.textContent = `${fmt(shown)} 노드 · ${fmt(shown - 1 + links)} 연결`;
-        el.netPct.textContent = pct + '%';
-        el.netBar.style.width = pct + '%';
-      }
     }
-    requestAnimationFrame(frame);
+    cv.hidden = true;
 
+    function progress(f) {
+      const pct = Math.floor(clamp(f, 0, 1) * 100) + '%';
+      if (el.netPct.textContent === pct) return;
+      el.netPct.textContent = pct;
+      el.netBar.style.width = pct;
+    }
     return {
-      start(proj, done) {
-        projId = proj.id;
-        mode = 'grow';
-        infos = new Array(proj.n).fill(null);
-        build(proj.n);
-        for (let i = 0; i < done; i++) {
-          const k = proj.plan[i];
-          infos[i] = { key: KINDS[k] ? makeKindLabel(k) : k.toUpperCase(), hash: '0000' + randHex(8), cat: KINDS[k] ? KINDS[k].cat : proj.cat };
-        }
-        if (done) revealTo(majors[done - 1] + 1);
+      start(proj) {
+        cv.hidden = true;
+        total = proj.n;
+        flow.start(proj);
+        el.netCount.textContent = proj.done === total ? '프로젝트 완료' : '프로젝트 준비';
+        progress(proj.done / total);
       },
       scan(boards) {
-        mode = 'scan';
+        flow.hide();
+        cv.hidden = false;
         modeT = performance.now();
         measure();
+        requestAnimationFrame(frame);
         dots = Array.from({ length: clamp(Math.round((W * H) / 6500), 24, 80) }, () => ({ a: rand(0, Math.PI * 2), r: Math.sqrt(rand(0.03, 1)) }));
         blips = [];
         scanReq = 0;
@@ -2659,7 +2324,7 @@
         this.progress(0);
       },
       requests(n) { scanReq = n; el.netCount.textContent = `스카우트 · 새 요청 ${fmt(n)}건`; },
-      progress(f) { const pct = Math.round(clamp(f, 0, 1) * 100); el.netPct.textContent = pct + '%'; el.netBar.style.width = pct + '%'; },
+      progress,
       blip() {
         let best = null;
         for (let k = 0; k < 24; k++) {
@@ -2673,55 +2338,38 @@
         return blips.length - 1;
       },
       verdict(i, ok) { const b = blips[i]; if (b) { b.s = ok ? 'yes' : 'no'; b.vt = performance.now(); } },
-      setCat(c) { curCat = c; },
-      size: () => N,
-      count: () => ({ nodes: shown, links: shown - 1 + links }),
-      step(i, f) {
-        if (mode !== 'grow' || !majors.length) return;
-        const lo = i ? majors[i - 1] + 1 : 1, hi = majors[i];
-        target = Math.max(target, Math.min(hi, lo + Math.floor(f * (hi - lo))));
+      engine: flow.engine,
+      size: flow.size,
+      begin(proj, i, engine) {
+        flow.select(proj.plan[i]);
+        flow.engine(engine.name);
+        el.netCount.textContent = `STEP ${pad(i + 1)} / ${pad(total)}`;
       },
-      finish(i, info) {
-        infos[i] = info;
-        const nd = nodes[majors[i]];
-        if (nd.born) nd.cat = info.cat;
-        target = Math.max(target, majors[i] + 1);
-      },
-      payout(i) {
-        const path = [];
-        for (let k = majors[i]; k >= 0; k = nodes[k].p) path.push(k);
-        if (path.length > 1) packets.push({ path, seg: 0, t: 0, speed: 5.5, col: 'gold', pay: true, wait: true });
-      },
+      step(i, f) { progress((i + clamp(f, 0, 1)) / total); },
+      finish(i) { progress((i + 1) / total); },
+      payout: flow.payout,
       async seal(proj, root, dur, amount) {
-        target = N;
-        for (let t = 0; shown < N && t < 120; t++) await sleep(30);
-        revealTo(N);
-        await sleep(450);
-        mode = 'sweep'; modeT = performance.now();
-        await sleep(1100);
-        mode = 'hold';
+        flow.seal();
+        el.netCount.textContent = '프로젝트 완료';
+        progress(1);
+        await sleep(1550);
         el.netOverlay.innerHTML = `
           <div class="seal-card">
             <div class="sc-k">NETWORK SEALED</div>
             <div class="sc-id mono">${proj.id}</div>
             <div class="sc-root mono">${root.slice(0, 10)}…${root.slice(-6)}</div>
-            <div class="sc-meta mono">${fmt(N)} nodes · ${fmt(N - 1 + links)} links · ${fmtDur(dur)}</div>
+            <div class="sc-meta mono">${flow.size()} nodes · ${flow.size() - 1} links · ${fmtDur(dur)}</div>
             <div class="sc-rev mono">${amount >= 0 ? '+' : '−'}${M(Math.abs(amount))}</div>
           </div>`;
         el.netOverlay.classList.add('show');
         await sleep(2300);
-        mode = 'fade'; modeT = performance.now();
+        flow.fade();
         el.netOverlay.classList.remove('show');
         await sleep(700);
-        mode = 'blank';
+        flow.hide();
       },
     };
   })();
-  function makeKindLabel(k) {
-    const map = { modexp: 'MODEXP', factor: 'FACTOR', quadratic: 'QUAD', det: 'DET3', integral: 'INTEG', system: 'LINSYS', gcd: 'GCD', inverse: 'MODINV', dlog: 'DLOG', eigen: 'EIGEN', series: 'SERIES', fib: 'FIB', newton: 'NEWTON' };
-    return map[k] || k.toUpperCase();
-  }
-
   /* =====================================================================
    * proof-of-work miner (real SHA-256, time-sliced per frame)
    * ===================================================================== */
@@ -3536,8 +3184,8 @@
     const eng = pickEngine();
     currentEngine = eng.id;
     renderUsage();
-    graph.setCat(prob.cat);
     await clearSolver();
+    graph.begin(proj, i, eng);
     const t0 = performance.now();
     taskStart = t0; taskTiming = true;
     el.taskIdx.textContent = `STEP ${pad(i + 1)}/${pad(proj.n)}`;
@@ -3568,8 +3216,9 @@
       while (performance.now() < end) {
         const progress = (performance.now() - workStart) / workMs;
         if (plot) plot(progress);
-        showProgress(progress * (total - 2) / total);
-        graph.step(i, progress);
+        const fraction = progress * (total - 2) / total;
+        showProgress(fraction);
+        graph.step(i, fraction);
         await sleep(180);
       }
     }
@@ -3577,7 +3226,7 @@
     if (prob.viz && !vizP) vizP = startViz(prob.viz);
     if (vizP) await vizP;
     if (prob.cand) await candidatePhase(prob, rand(1300, 2300));
-    graph.step(i, 1);
+    graph.step(i, (total - 2) / total);
     showProgress((total - 2) / total);
     await showAnswer(prob);
     log(prob.cat === 'crypto' ? 'crypto' : prob.cat === 'agent' ? 'agent' : 'verify', `step ${pad(i + 1)} · ${prob.key} = ${trunc(prob.answerText, 26)} · ${prob.kind === 'oddeven' ? (prob.skip ? '베팅 보류' : '예측 저장') : 'verified'}`, 'ok');
@@ -3590,7 +3239,7 @@
     log('mine', `proof #${pad(i + 1)} sealed · nonce 0x${hex8(res.nonce)} · ${fmt(res.attempts)} H · ${Math.round(res.ms)}ms`);
     taskTiming = false;
 
-    graph.finish(i, { key: prob.key, hash: res.hash, cat: prob.cat });
+    graph.finish(i);
     if (prob.ticket) {
       const r = Sports.book(S.sports, proj.id, i, prob.ticket, Date.now());
       if (!r) throw new Error('교차 배당 검증 실패');
@@ -3605,7 +3254,7 @@
       if (prob.skip) log('market', `${proj.id} · 파워볼 홀짝 보류 · ${prob.skip}`, 'warn');
     }
     if (prob.rev > 0) {
-      graph.payout(i);
+      graph.payout();
       const lbl = { milestone: 'MILESTONE', upsell: 'UPSELL' }[prob.src] || 'SETTLE';
       el.settle.innerHTML = `<span class="lbl">${lbl}</span><span class="sv">+${M(prob.rev)}</span><span class="sd">${SRC[prob.src].ko} · ${prob.note} → treasury</span>`;
       log('rev', `${SRC[prob.src].ko} · ${prob.note} · +${M(prob.rev)}`, 'gold');
@@ -3646,19 +3295,17 @@
       `자체 운용 · ${proj.ko}`,
       `운용 자금 ${M(proj.x.bank, 2)} · 손실 한도 2% · 레버리지 없음`,
       spawn,
-      `네트워크 시드 · hub ${proj.id} · 목표 노드 ${fmt(graph.size())}`,
+      `에이전트 네트워크 · ${proj.id} · 노드 ${graph.size()}개 연결`,
     ] : [
       `고객 ${proj.client} · ${proj.cc} ${proj.city} · ${T.board}`,
       `“${proj.ko}” → ${proj.n}단계`,
       `계약 ${M(proj.est, 2)} · 예상 비용 ${M(clientCosts(proj).reduce((a, c) => a + c[1], 0), 2)} · 납품 후 잔금 정산`,
       spawn,
-      `작업 공간 /jobs/${proj.id.toLowerCase()} · 네트워크 시드 ${fmt(graph.size())} 노드`,
+      `작업 공간 /jobs/${proj.id.toLowerCase()} · 노드 ${graph.size()}개 연결`,
     ];
-    graph.setCat(proj.cat);
     for (let i = 0; i < lines.length; i++) {
       await addStep(lines[i], i + 1);
       showProgress((i + 1) / lines.length, '시작');
-      graph.step(0, ((i + 1) / lines.length) * 0.4);
       await sleep(rand(260, 480));
     }
     log('sched', `${proj.id} 시작 · ${proj.name} · ${proj.client} · ${proj.n}단계`);
@@ -3853,7 +3500,7 @@
     hashes = [];
     renderQueue(true);
     buildActive(true);
-    graph.start(proj, 0);
+    graph.start(proj);
     paintRoot();
     save();
     return proj;
@@ -3905,7 +3552,7 @@
     renderQueue(false);
     renderStats();
     buildActive(false);
-    graph.start(proj, proj.done);
+    graph.start(proj);
     paintRoot();
     paintSports();
     await sleep(500);
@@ -4069,6 +3716,23 @@
     else document.documentElement.requestFullscreen?.().catch(() => {});
   };
   btnFull.addEventListener('click', toggleFull);
+  // Move the live panel into the modal so the same project continues while zoomed.
+  const netPanel = $('.net'), netDialog = $('#netDialog'), netZoom = $('#netZoom');
+  const netHome = netPanel.parentNode, netAfter = netPanel.nextElementSibling;
+  netZoom.addEventListener('click', () => {
+    if (netDialog.open) return netDialog.close();
+    netDialog.append(netPanel);
+    netZoom.setAttribute('aria-expanded', 'true');
+    netZoom.title = '네트워크 축소';
+    netDialog.showModal();
+  });
+  netDialog.addEventListener('close', () => {
+    netHome.insertBefore(netPanel, netAfter);
+    netZoom.setAttribute('aria-expanded', 'false');
+    netZoom.title = '네트워크 확대';
+    netZoom.focus({ preventScroll: true });
+  });
+  netDialog.addEventListener('click', e => { if (e.target === netDialog) netDialog.close(); });
   const MONEY_SEL = '.rev, .s-total, .m, .lg-v, .qi-est, .ac-rev, #revHour';
   document.addEventListener('click', (e) => { if (e.target.closest(MONEY_SEL)) toggleCur(); });
   el.revBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCur(); } });
