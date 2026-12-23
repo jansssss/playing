@@ -47,31 +47,51 @@ const AgentFlow = (() => {
 
   function visibleInput(index, selected, height) {
     if (height >= 165) return true;
-    // On shallow phone panels show one card per pair, favoring the active one.
+    // On shallow phone panels show one node per pair, favoring the active one.
     return index % 2 ? selected === index : selected !== index + 1;
   }
 
-  // Small, original line icons and miniature diagrams. All artwork is local.
-  const icons = [
-    ['#85b9ff', 'M3 6h14v10H3zM3 6l11-3v3M17 10h-5v3h5'],
-    ['#a0a5ff', 'M3 16V9h3v7zM9 16V4h3v12zM15 16V7h2v9z'],
-    ['#7cd9eb', 'M4 4h12v12H4zM4 8h12M8 8v8M4 12h12'],
-    ['#ecb4fe', 'M3 9a7 7 0 1 1 1 5M3 4v5h5M10 6v4l3 2'],
-    ['#f5b37b', 'M5 3v14M3 7h4v6H3zM14 3v14M12 5h4v5h-4z'],
-    ['#6fe0c1', 'M3 7h14l-4-4M17 13H3l4 4'],
-    ['#98baff', 'M3 14l5-6 4 3 5-7M3 5l5 9 4-2 5 4'],
-    ['#ebacbf', 'M3 6l7-3 7 3-7 3zM3 10l7 3 7-3M3 14l7 3 7-3'],
-    ['#b4bccf', 'M6 3H4v14h12V3h-2M7 2h6v3H7zM7 11l2 2 4-5'],
-    ['#78d3d4', 'M4 3h12v14H4zM7 7h6M7 10h6M7 13h3'],
+  // Abstract marks only: the names stay in the DOM for screen readers, the
+  // panel shows shapes. All artwork is original and local.
+  const glyphs = [
+    ['#85b9ff', '<circle cx="10" cy="10" r="5.5"/><circle class="dot" cx="10" cy="10" r="1.7"/>'],
+    ['#a0a5ff', '<path d="M10 3.6l6.4 6.4-6.4 6.4-6.4-6.4z"/>'],
+    ['#7cd9eb', '<path d="M10 3.8l5.4 3.1v6.2L10 16.2l-5.4-3.1V6.9z"/>'],
+    ['#ecb4fe', '<path d="M10 4.4l5.8 10H4.2z"/>'],
+    ['#f5b37b', '<rect x="5.2" y="5.2" width="9.6" height="9.6" rx="1.6"/>'],
+    ['#6fe0c1', '<circle cx="10" cy="10" r="5.8"/><circle cx="10" cy="10" r="2.6"/>'],
+    ['#98baff', '<path d="M10 4.2v11.6M4.2 10h11.6"/>'],
+    ['#ebacbf', '<path d="M10 4l5.9 4.3-2.3 6.9H6.4L4.1 8.3z"/>'],
+    ['#b4bccf', '<circle cx="10" cy="10" r="5.5" stroke-dasharray="2 2.6"/><circle class="dot" cx="15.5" cy="10" r="1.6"/>'],
+    ['#78d3d4', '<path d="M10 3.6l6.4 6.4-6.4 6.4-6.4-6.4z"/><path class="dot" d="M10 7.6l2.4 2.4-2.4 2.4-2.4-2.4z"/>'],
   ];
-  const charts = [
-    '<circle cx="27" cy="20" r="15" stroke-dasharray="2 3"/><circle cx="27" cy="20" r="10" fill="#528bf622"/><path d="M16 11l11 9 11-7M27 20v13"/><g><circle cx="16" cy="11"/><circle cx="38" cy="13"/><circle cx="27" cy="33"/><circle cx="27" cy="20"/></g>',
-    '<path d="M9 20l18-11h18M9 20h36M9 20l18 11h18" stroke-dasharray="2 3" opacity=".48"/><path d="M9 20L27 9h18"/><g><circle cx="27" cy="9"/><circle cx="27" cy="20" opacity=".45"/><circle cx="27" cy="31" opacity=".45"/><circle cx="9" cy="20"/></g>',
-    '<path d="M5 35L49 5H5Z" fill="#579bff26" stroke="none"/><path d="M5 35L49 5"/><g><circle cx="10" cy="20"/><circle cx="13" cy="10"/><circle cx="21" cy="15"/><circle cx="28" cy="8"/><circle cx="37" cy="25" opacity=".42"/><circle cx="44" cy="18" opacity=".42"/><circle cx="26" cy="30" opacity=".42"/><circle cx="16" cy="23"/></g>',
-    '<path d="M4 13h11v15H4zM7 18h5M7 22h4M15 20h6m13 0h6M40 15h10m-10 5h7m-7 5h5"/><rect x="21" y="13" width="13" height="14" rx="3" fill="#5997fe2e"/><path d="M24 20l2 2 5-5" stroke="#edf5ff"/>',
+  // Larger sigils for the tasks; the inner group turns slowly.
+  const sigils = [
+    '<circle cx="20" cy="20" r="15.5" stroke-dasharray="1.6 3.4" class="faint"/><g class="spin"><circle cx="20" cy="20" r="9.5"/><circle class="dot" cx="29.5" cy="20" r="2.1"/><circle class="dot" cx="10.5" cy="20" r="1.3"/></g><circle class="dot core" cx="20" cy="20" r="2.4"/>',
+    '<path d="M20 4.5l13.4 7.75v15.5L20 35.5 6.6 27.75v-15.5z" class="faint"/><g class="spin"><path d="M20 20v-8.6M20 20l7.45 4.3M20 20l-7.45 4.3"/><circle class="dot" cx="20" cy="11.4" r="1.7"/><circle class="dot" cx="27.45" cy="24.3" r="1.7"/><circle class="dot" cx="12.55" cy="24.3" r="1.7"/></g><circle class="dot core" cx="20" cy="20" r="2.2"/>',
+    '<rect x="7.5" y="7.5" width="25" height="25" rx="2.5" class="faint"/><g class="spin"><path d="M20 9.2L30.8 20 20 30.8 9.2 20z"/><path d="M20 14.6l5.4 5.4-5.4 5.4-5.4-5.4z" class="faint"/></g><circle class="dot core" cx="20" cy="20" r="2"/>',
+    '<circle cx="20" cy="20" r="15.5" class="faint"/><circle cx="20" cy="20" r="12" stroke-dasharray="5 2.6"/><g class="spin"><path d="M20 12.2l6.8 11.7H13.2z"/></g><circle class="dot core" cx="20" cy="20" r="1.9"/>',
   ];
-  const icon = ([color, path]) => `<svg aria-hidden="true" viewBox="0 0 20 20" style="color:${color}"><path d="${path}"/></svg>`;
-  const chart = i => `<svg aria-hidden="true" viewBox="0 0 54 40">${charts[i]}</svg>`;
+  const node = (label, i, svg, style = '') =>
+    `<div class="flow-node" role="listitem" data-i="${i}" style="${style}">${svg}<span class="sr">${label}</span></div>`;
+  // Fixed per-node offsets keep the orbit loose but stable between frames.
+  const depth = i => 1 - .12 * ((i * .618 + .31) % 1);
+  const wobble = i => ((i * .377 + .2) % 1 - .5) * 6;
+
+  // Angles that split an elliptical arc into equal lengths, so marks on a flat
+  // orbit do not bunch up at its middle.
+  function arc(rx, ry, span, count) {
+    const steps = 96, a = span * Math.PI / 180, at = s => -a + 2 * a * s / steps, length = [0];
+    for (let s = 1; s <= steps; s++) {
+      length.push(length[s - 1] + Math.hypot(rx * (Math.cos(at(s)) - Math.cos(at(s - 1))), ry * (Math.sin(at(s)) - Math.sin(at(s - 1)))));
+    }
+    return Array.from({ length: count }, (_, i) => {
+      const target = length[steps] * (count > 1 ? i / (count - 1) : .5);
+      const s = Math.max(1, length.findIndex(v => v >= target - 1e-9));
+      const part = length[s] - length[s - 1];
+      return at(s - 1 + (part ? (target - length[s - 1]) / part : 0));
+    });
+  }
 
   function create(root) {
     const inputs = root.querySelector('.flow-inputs'), outputs = root.querySelector('.flow-outputs');
@@ -80,47 +100,62 @@ const AgentFlow = (() => {
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     let data, selected = -1;
 
-    // Anchor curves to rendered cards, including after zoom, rotation or font load.
-    // The particles follow the same cubic path in both directions of the fan.
+    // Place the marks on a loose orbit around the hub, then draw curves from
+    // each mark into the hub. Particles follow the same paths.
     function connect() {
       if (root.hidden || !data) return;
       const box = root.getBoundingClientRect(), core = hub.getBoundingClientRect();
       if (!box.width || !box.height) return;
-      const cy = core.top - box.top + core.height / 2;
-      const scale = Math.min(1.6, Math.max(.8, box.width / 520));
-      function fan(column, incoming) {
-        const cards = [...column.children].filter(c => !c.hidden);
-        const edge = (incoming ? core.left : core.right) - box.left;
+      const W = box.width, H = box.height;
+      const cx = core.left - box.left + core.width / 2, cy = core.top - box.top + core.height / 2;
+      const scale = Math.min(1.6, Math.max(.8, W / 520));
+      const pad = Math.max(6, Math.min(26, H * .05));
+      function orbit(column, incoming, span) {
+        const marks = [...column.children].filter(c => !c.hidden);
+        const size = marks[0]?.offsetWidth || 0;
+        const ry = Math.max(0, Math.min(cy, H - cy) - pad - size / 2);
+        const rx = Math.max(0, (incoming ? cx : W - cx) - pad - size / 2);
+        const edge = (incoming ? core.left - 4 : core.right + 4) - box.left;
+        const angles = arc(rx, ry, span, marks.length);
+        const points = marks.map((mark, i) => {
+          const k = +mark.dataset.i;
+          const phi = angles[i] + wobble(k) * Math.PI / 180;
+          const r = incoming ? depth(k) : 1 - (1 - depth(k)) * .5;
+          const x = cx + (incoming ? -1 : 1) * rx * r * Math.cos(phi), y = cy + ry * r * Math.sin(phi);
+          mark.style.left = `${x}px`;
+          mark.style.top = `${y}px`;
+          return [x, y, mark];
+        });
         const gradient = root.querySelector(incoming ? '#flowIn' : '#flowOut');
-        return cards.map((card, i) => {
-          const rect = card.getBoundingClientRect();
-          const x = (incoming ? rect.right : rect.left) - box.left;
-          const y = rect.top - box.top + rect.height / 2;
-          const spread = (i / (cards.length - 1) - .5) * core.height * .91;
-          const [x1, y1, x2, y2] = incoming ? [x, y, edge, cy + spread] : [edge, cy + spread, x, y];
-          if (!i) {
-            gradient.setAttribute('x1', x1);
-            gradient.setAttribute('x2', x2);
-          }
-          const bend = (x2 - x1) * .4;
-          const d = `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
-          const active = card.hasAttribute('aria-current');
-          const duration = (1.6 + Math.hypot(x2 - x1, y2 - y1) / 145) * (active ? .75 : 1);
+        const far = points.length ? (incoming ? Math.min : Math.max)(...points.map(p => p[0])) : edge;
+        gradient.setAttribute('x1', incoming ? far : edge);
+        gradient.setAttribute('x2', incoming ? edge : far);
+        const mesh = points.slice(1).map(([x, y], i) => `M${points[i][0]} ${points[i][1]}L${x} ${y}`).join('');
+        const routes = points.map(([x, y, mark], i) => {
+          const spread = (points.length > 1 ? i / (points.length - 1) - .5 : 0) * core.height * .8;
+          const bend = Math.max(14, Math.abs(edge - x) * .45) * (incoming ? 1 : -1);
+          const lead = `${x + (cx - x) * .4} ${y + (cy - y) * .4}`;
+          const d = incoming
+            ? `M${x} ${y} C${lead} ${edge - bend} ${cy + spread} ${edge} ${cy + spread}`
+            : `M${edge} ${cy + spread} C${edge - bend} ${cy + spread} ${lead} ${x} ${y}`;
+          const active = mark.hasAttribute('aria-current');
+          const duration = (1.6 + Math.hypot(edge - x, cy - y) / 145) * (active ? .75 : 1);
           const count = reducedMotion.matches ? 0 : active ? 3 : 2;
           const particles = Array.from({ length: count }, (_, j) => {
             const delay = -duration * ((i * .381 + j / count) % 1);
             return `<circle class="signal" r="${scale * (active ? 1.75 : 1.1)}"><animateMotion path="${d}" dur="${duration}s" begin="${delay}s" repeatCount="indefinite"/></circle>`;
           }).join('');
-          return `<g class="${active ? 'active' : ''}"><path d="${d}" stroke="url(#${gradient.id})"/><circle cx="${x}" cy="${y}" r="${scale * 1.85}"/>${particles}</g>`;
+          return `<g class="${active ? 'active' : ''}"><path d="${d}" stroke="url(#${gradient.id})"/>${particles}</g>`;
         }).join('');
+        return (mesh ? `<path class="mesh" d="${mesh}"/>` : '') + routes;
       }
-      lines.innerHTML = fan(inputs, true) + fan(outputs, false);
+      lines.innerHTML = orbit(inputs, true, 64) + orbit(outputs, false, 50);
     }
 
     function resize() {
       if (root.hidden) return;
       const height = root.clientHeight;
-      [...inputs.children].forEach((card, i) => { card.hidden = !visibleInput(i, selected, height); });
+      [...inputs.children].forEach((mark, i) => { mark.hidden = !visibleInput(i, selected, height); });
       connect();
     }
     const observer = new ResizeObserver(resize);
@@ -131,7 +166,7 @@ const AgentFlow = (() => {
     function select(key) {
       const { input, output } = route(data, key);
       selected = input;
-      for (const node of root.querySelectorAll('[aria-current]')) node.removeAttribute('aria-current');
+      for (const mark of root.querySelectorAll('[aria-current]')) mark.removeAttribute('aria-current');
       if (input >= 0) {
         inputs.children[input].setAttribute('aria-current', 'step');
         outputs.children[output].setAttribute('aria-current', 'step');
@@ -140,10 +175,13 @@ const AgentFlow = (() => {
     }
     function start(project) {
       data = layout(project.tpl);
-      inputs.innerHTML = data.inputs.map(([label], i) =>
-        `<div class="flow-card" role="listitem">${icon(icons[i])}${label}</div>`).join('');
+      inputs.innerHTML = data.inputs.map(([label], i) => {
+        const [color, art] = glyphs[i % glyphs.length];
+        const svg = `<svg aria-hidden="true" viewBox="0 0 20 20">${art}</svg>`;
+        return node(label, i, svg, `--c:${color};--k:${(.78 + .22 * depth(i * 3 + 1)).toFixed(2)}`);
+      }).join('');
       outputs.innerHTML = data.outputs.map((label, i) =>
-        `<div class="flow-card" role="listitem">${label}${chart(i)}</div>`).join('');
+        node(label, i, `<svg aria-hidden="true" viewBox="0 0 40 40">${sigils[i % sigils.length]}</svg>`)).join('');
       root.querySelector('#flowJob').textContent = data.title;
       root.querySelector('#flowId').textContent = project.id;
       root.classList.remove('sealed', 'faded');
@@ -156,8 +194,8 @@ const AgentFlow = (() => {
       engine(name) { engine.textContent = name; },
       payout() {
         if (reducedMotion.matches) return;
-        const card = outputs.querySelector('[aria-current]');
-        card?.animate([{ borderColor: '#ffdb87', boxShadow: '0 0 18px #f9bb464f' }, {}], 1400);
+        const mark = outputs.querySelector('[aria-current]');
+        mark?.animate([{ borderColor: '#ffdb87', boxShadow: '0 0 0 4px #ffd27a2e, 0 0 22px #f9bb4699' }, {}], 1400);
       },
       seal() { engine.textContent = '완료'; root.classList.add('sealed'); },
       fade() { root.classList.add('faded'); },

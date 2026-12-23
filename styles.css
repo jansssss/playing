@@ -478,64 +478,59 @@ li.fresh { animation: fresh 2.6s ease-out; }
 #netDialog .net-foot { display: flex; }
 #netDialog .panel-head { padding-block: 13px; }
 
-/* Keep the diagram in one horizontal reading direction, including portrait phones. */
+/* Abstract orbit: unlabeled marks around the hub. network.js places each mark. */
 #netFlow {
-  --card-font: clamp(11px, min(3cqw, 5.8cqh), 16px);
-  --gap: clamp(2px, 1cqh, 9px);
-  --pad: clamp(6px, 3cqw, 32px);
-  position: absolute; inset: 0;
-  display: grid; grid-template-columns: 27% minmax(0, 1fr) 27%; grid-template-rows: minmax(0, 1fr); align-items: center;
-  padding: clamp(3px, 3cqh, 28px) var(--pad);
-  background: radial-gradient(ellipse 32% 36% at 50% 48%, #102d553b, transparent), #04070dbd;
+  --node: clamp(12px, min(5.4cqw, 7cqh), 26px);
+  --sigil: clamp(18px, min(12cqw, 17cqh), 68px);
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: radial-gradient(ellipse 34% 38% at 50% 50%, #102d553b, transparent), #04070dbd;
   transition: opacity .6s; -webkit-user-select: none; user-select: none;
 }
 #netFlow.faded { opacity: 0; }
 .flow-routes { position: absolute; inset: 0; width: 100%; height: 100%; fill: #95bfff; }
-.flow-routes path { fill: none; stroke-width: 1; opacity: .84; }
+.flow-routes path { fill: none; stroke-width: 1; opacity: .7; }
 .flow-routes .signal { fill: #bddcff; }
-.flow-routes .active path, .sealed .flow-routes path { stroke-width: 1.6; opacity: 1; }
+.flow-routes .active path, .sealed .flow-routes path { stroke-width: 1.5; opacity: 1; }
 .flow-routes .active circle, .sealed .flow-routes circle { fill: #fff; filter: drop-shadow(0 0 3px #60acff); }
-.flow-stack {
-  position: relative; display: grid; gap: var(--gap); height: 100%; max-height: 590px;
-  grid-auto-rows: minmax(0, 1fr); min-width: 0;
+.flow-routes .mesh, .sealed .flow-routes .mesh { stroke: #7ea7e6; stroke-width: 1; stroke-dasharray: 1.5 4; opacity: .28; }
+.flow-stack { position: absolute; inset: 0; pointer-events: none; }
+.flow-node {
+  --c: #8cbcff;
+  position: absolute; left: 0; top: 0; width: var(--node); aspect-ratio: 1;
+  display: grid; place-items: center; border-radius: 50%;
+  color: var(--c); background: radial-gradient(circle, #0d1729 50%, #070b14);
+  border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+  translate: -50% -50%; scale: var(--k, 1); opacity: .78;
+  transition: scale .45s, opacity .35s, color .35s, border-color .35s, box-shadow .35s;
 }
-.flow-stack::before {
-  content: attr(aria-label); position: absolute; bottom: calc(100% + 9px); left: 2px;
-  font-size: clamp(10px, 2.4cqw, 13px); font-weight: 600; color: #899bb6;
+.flow-node svg {
+  width: 72%; height: 72%; overflow: visible;
+  fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
 }
-.flow-card {
-  display: flex; align-items: center; min-width: 0; min-height: 0;
-  white-space: nowrap; font-size: var(--card-font); font-weight: 550; line-height: 1.1;
-  color: #dbe4f1; background: linear-gradient(115deg, #111925, #0c111a);
-  border: 1px solid #263140; border-radius: clamp(5px, 1.6cqw, 11px);
-  padding: 0 clamp(4px, 1.4cqw, 12px); gap: clamp(4px, 1.1cqw, 10px);
-  transition: background-color .35s, border-color .35s, box-shadow .35s;
+.flow-node svg * { vector-effect: non-scaling-stroke; }
+.flow-node .dot { fill: currentColor; stroke: none; }
+.flow-node .faint { opacity: .5; }
+.flow-node .sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.flow-card[aria-current] {
-  color: #f5faff; border-color: #609ef3; background: linear-gradient(115deg, #182f50, #0b192c);
-  box-shadow: 0 0 14px #357fff22, inset 0 0 12px #438fff14;
+.flow-node[aria-current] {
+  opacity: 1; scale: calc(var(--k, 1) * 1.3); border-color: var(--c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 14%, transparent), 0 0 16px color-mix(in srgb, var(--c) 42%, transparent);
 }
-.flow-inputs .flow-card svg {
-  flex: none; width: min(5.2cqw, 6.5cqh, 28px); aspect-ratio: 1; max-height: 96%; padding: min(.8cqw, .9cqh, 4px);
-  border-radius: 50%; background: color-mix(in srgb, currentColor 14%, transparent);
-  fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round;
+.flow-node[aria-current]::after {
+  content: ''; position: absolute; inset: -1px; border-radius: 50%;
+  border: 1px solid var(--c); animation: node-ping 2.4s ease-out infinite;
 }
-.flow-outputs { gap: calc(var(--gap) * 1.7); }
-.flow-outputs .flow-card {
-  justify-content: center; flex-direction: column-reverse; gap: min(1.4cqh, 10px);
-  font-weight: 650; font-size: clamp(11px, 3.2cqw, 19px);
-}
-.flow-outputs svg {
-  min-height: 0; width: 76%; height: 55%; max-height: 82px;
-  border: 1px solid #263140; border-radius: clamp(4px, 1cqw, 8px);
-  fill: none; stroke: #84b8ff; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round;
-  background: #050912;
-}
-.flow-outputs svg g { stroke: none; fill: #8cbfff; }
-.flow-outputs svg g circle { r: 2.1px; }
-.flow-outputs svg g circle:last-child { fill: #fff; }
+@keyframes node-ping { from { opacity: .65; transform: scale(1); } to { opacity: 0; transform: scale(2); } }
+.flow-outputs .flow-node { width: var(--sigil); opacity: .7; }
+.flow-outputs .flow-node svg { width: 84%; height: 84%; stroke-width: 1.25; }
+.flow-outputs .flow-node[aria-current] { opacity: 1; scale: 1.12; }
+.flow-outputs .flow-node[aria-current]::after { animation-duration: 3s; }
+.flow-node .spin { transform-box: view-box; transform-origin: 50% 50%; animation: spin 48s linear infinite; }
+.flow-node[aria-current] .spin { animation-duration: 12s; }
+@keyframes spin { to { rotate: 360deg; } }
 .flow-hub {
-  position: relative; justify-self: center; display: flex; flex-direction: column; align-items: center;
+  position: relative; display: flex; flex-direction: column; align-items: center;
   gap: min(1.3cqh, 9px); padding: 0 .3em; color: #f4f8ff;
   font-size: clamp(15px, 4.45cqw, 32px); line-height: 1.15; white-space: nowrap;
 }
@@ -551,58 +546,27 @@ li.fresh { animation: fresh 2.6s ease-out; }
   font-size: clamp(11px, 2.95cqw, 18px); color: #87bbff;
 }
 .flow-caption .mono { font-size: .9em; color: #96a5bc; }
-.sealed .flow-card, .sealed #flowEngine { border-color: #5eead4; box-shadow: 0 0 14px #5eead42e; }
-@container network (min-height: 230px) {
-  #netFlow { padding-top: clamp(26px, 7cqh, 48px); }
-}
-@container network (min-width: 620px) {
-  #netFlow { grid-template-columns: 23% 1fr 27%; }
-}
-@container network (min-width: 620px) or (max-height: 315px) {
-  .flow-outputs .flow-card { flex-direction: row; justify-content: space-between; gap: 2px; }
-  .flow-outputs svg { width: 45%; height: 78%; }
-}
+.sealed .flow-node { --c: #5eead4 !important; opacity: 1; }
+.sealed #flowEngine { border-color: #5eead4; box-shadow: 0 0 14px #5eead42e; }
 @container network (max-height: 229px) {
-  #netFlow { --card-font: clamp(11px, min(3.1cqw, 6.9cqh), 15px); }
-  .flow-stack::before { display: none; }
   .flow-caption { top: calc(100% + 7cqh); }
   .flow-caption .mono { display: none; }
-  .flow-card { border-radius: 4px; }
-  .flow-inputs .flow-card { padding-inline: 4px; }
-  .flow-inputs .flow-card svg { width: auto; height: min(96%, 16px); padding: 1px; }
-}
-@container network (min-height: 150px) and (max-height: 199px) {
-  #netFlow { padding-block: 3px 5px; --gap: 1.5px; }
 }
 @container network (max-height: 116px) {
   .flow-caption { display: none; }
 }
-@container network (max-width: 349px) {
-  #netFlow { --pad: 6px; grid-template-columns: 29% minmax(0, 1fr) 27%; }
-  .flow-card { gap: 3px; padding-inline: 3px; }
-  .flow-inputs .flow-card { padding-inline: 3px; }
-  .flow-inputs .flow-card svg { max-width: 14px; }
-}
-@container network (max-width: 349px) and (max-height: 315px) {
-  .flow-outputs svg { width: 38%; }
-}
 @container network (max-width: 289px) {
-  #netFlow { --pad: 4px; grid-template-columns: 29% minmax(0, 1fr) 25%; }
-  .flow-card svg { display: none; }
-  .flow-inputs .flow-card, .flow-outputs .flow-card { justify-content: center; padding: 0; font-size: 10.5px; }
   .flow-hub { font-size: 13px; }
 }
 @container network (max-width: 619px) and (min-height: 350px) {
-  #netDialog #netFlow { --card-font: clamp(11px, 3.35cqw, 16px); grid-template-columns: 29% 1fr 27%; }
-  #netDialog .flow-inputs .flow-card { gap: 1cqw; padding-inline: 1cqw; }
-  #netDialog .flow-inputs svg { width: min(4.5cqw, 24px); }
-  #netDialog .flow-outputs .flow-card { font-size: min(3.85cqw, 18px); }
   #netDialog .flow-hub { font-size: 4.9cqw; }
   #netDialog #flowEngine { font-size: min(3.5cqw, 16px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .flow-routes .signal { display: none; }
-  .flow-card, #netFlow { transition: none; }
+  .flow-node, #netFlow { transition: none; }
+  .flow-node[aria-current]::after { display: none; }
+  .flow-node .spin { animation: none; }
 }
 .net-foot {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px;
