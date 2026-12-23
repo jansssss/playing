@@ -7,7 +7,7 @@ const AgentFlow = (() => {
     title: '시장 분석',
     inputs: [
       ['운용 자금', 'risk', 0], ['가용 잔액', 'liquidity', 0],
-      ['경기 배당', 'surebet', 1], ['추첨 기록', 'oddeven', 1],
+      ['경기 배당', 'surebet', 1], ['블록 피드', 'chain', 2],
       ['거래소 호가', 'spread mm', 2], ['교차 환율', 'arb', 2],
       ['현물·선물', 'basis', 2], ['상품 시세', 'product', 2],
       ['체결 내역', 'balance', 3], ['손익 원장', 'pnl', 3],

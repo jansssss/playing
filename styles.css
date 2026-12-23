@@ -126,15 +126,14 @@ body:has(dialog[open]) { cursor: auto; }
   background: rgba(94, 234, 212, 0.08); border: 1px solid rgba(94, 234, 212, 0.25);
 }
 .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.8s infinite; }
-#pbOpen, #sportsOpen { cursor: pointer; font-family: var(--font); letter-spacing: 0; font-size: 10px; flex: none; }
-#pbOpen.ready, #sportsOpen.ready { color: var(--gold); border-color: #f5c86a66; }
+#sportsOpen { cursor: pointer; font-family: var(--font); letter-spacing: 0; font-size: 10px; flex: none; }
+#sportsOpen.ready { color: var(--gold); border-color: #f5c86a66; }
 #sportsOpen { background: #182339; color: #afc9ff; border-color: #385075; }
 #sportsCount { font: bold 11px var(--mono); }
 .brand-title > span { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 480px), (max-height: 560px) and (max-width: 900px) {
   .brand-title > span { display: none; }
 }
-#pbOpen.ready i { background: var(--gold); }
 dialog {
   width: min(475px, 94vw); max-height: 88dvh; padding: 20px; overflow: auto;
   border: 1px solid #314054; border-radius: 18px; background: #0c121d; color: var(--text);
@@ -142,7 +141,7 @@ dialog {
 }
 dialog::backdrop { background: #02050bc9; backdrop-filter: blur(5px); }
 dialog h2 { margin: 0; font-size: 19px; }
-#pbDialog p, #sportsDialog p { margin: 8px 0; color: #abbace; }
+#sportsDialog p { margin: 8px 0; color: #abbace; }
 dialog button { cursor: pointer; border: 1px solid var(--line-2); background: transparent; color: var(--text-2); border-radius: 9px; font: inherit; padding: 7px; }
 #sportsClose, #ledgerClose { font-size: 22px; padding: 0 10px; }
 .sport-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 14px; }
@@ -153,38 +152,7 @@ dialog button { cursor: pointer; border: 1px solid var(--line-2); background: tr
 #sportsList b { float: right; color: var(--gold); }
 #sportsList strong { display: block; color: var(--text); font-size: 14px; margin: 4px 0; }
 #sportsList article div { color: var(--accent); margin-top: 4px; }
-#pbDialog a { color: var(--accent); text-decoration: none; }
-#pbDialog summary { cursor: pointer; padding: 8px 0; }
-#pbDialog details { border-top: 1px solid var(--line-2); }
-#pbDialog button, #pbDialog textarea {
-  border: 1px solid #354457; background: #101b29; color: var(--text); padding: 8px;
-  border-radius: 8px; width: 100%; font: inherit; min-width: 0;
-}
-#pbDialog button { width: auto; cursor: pointer; color: var(--accent); background: #10302f; padding-inline: 14px; flex: none; }
-#pbDialog #pbClose { font-size: 22px; padding: 0 9px; background: transparent; color: var(--text-2); }
-#pbDialog #pbPredict { margin-bottom: 12px; }
-#pbDialog button:disabled { opacity: .65; cursor: default; }
-#pbDialog textarea { display: block; margin: 8px 0; resize: vertical; }
-.pb-head, .pb-links, .pb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.pb-links { margin: 12px 0; }
-.pb-draw { background: #101e2c; border: 1px solid #213749; padding: 14px 8px; border-radius: 12px; text-align: center; }
-#pbRecent { color: #b4c6db; font-size: 12px; }
-.pb-balls, #pbNumbers { display: flex; align-items: center; justify-content: center; gap: clamp(4px, 1.5vw, 8px); }
-.pb-balls { margin-top: 10px; color: var(--gold); }
-#pbNumbers b { display: grid; place-items: center; width: clamp(24px, 8vw, 36px); aspect-ratio: 1; border-radius: 50%; color: #d4e8ff; background: #263e56; font: 600 14px var(--mono); }
-#pbNumbers b:last-child { margin-left: 5px; background: var(--gold); color: #271908; box-shadow: 0 0 14px #f5c86a33; }
-#pbNext { border-radius: 8px; color: #c8e6ed; background: #162334; padding: 10px; margin: 14px 0; }
-#pbDialog #pbStatus { color: var(--gold); }
-#pbHistory { max-height: 200px; overflow: auto; }
-.pb-row { font-size: 12px; padding: 7px 0; color: var(--text-2); border-top: 1px solid var(--line); }
-.pb-row b { flex: none; }
-.pb-row .win { color: var(--accent); }
-.pb-row .miss { color: #fda4af; }
-#pbDialog .pb-foot { font-size: 11px; margin: 12px 0 0; }
-@media (max-width: 430px) {
-  #pbDialog { padding: 14px; }
-  .pb-row { flex-wrap: wrap; gap: 2px 10px; }
-}
+.pb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.6); }
   70% { box-shadow: 0 0 0 7px rgba(94, 234, 212, 0); }
@@ -1201,7 +1169,7 @@ li.fresh { animation: fresh 2.6s ease-out; }
   body { position: fixed; inset: 0; }
   .app { height: 100%; width: 100%; overflow: clip; }
   .app > * { min-width: 0; }
-  dialog, #sportsList, #ledgerList, #pbHistory { overscroll-behavior: contain; }
+  dialog, #sportsList, #ledgerList { overscroll-behavior: contain; }
   .usage.api-on { gap: clamp(3px, 1.3vw, 12px); padding: 7px 10px; justify-content: center; }
   .usage.api-on .ue { flex: none; border: 0; padding: 0; gap: 6px; }
   .usage.api-on .ue.waiting .ring { width: clamp(21px, 6.2vw, 29px); height: auto; aspect-ratio: 1; }

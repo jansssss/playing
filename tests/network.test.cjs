@@ -11,7 +11,7 @@ function labels(data, stage) {
 
 test('시장 분석에서 단계가 섞이거나 반복돼도 같은 입력과 작업을 연결한다', () => {
   const market = layout('treasury');
-  const stages = ['risk', 'liquidity', 'surebet', 'oddeven', 'spread', 'arb', 'basis', 'product', 'balance', 'pnl'];
+  const stages = ['risk', 'liquidity', 'surebet', 'chain', 'spread', 'arb', 'basis', 'product', 'balance', 'pnl'];
   assert.equal(new Set(stages.map(stage => route(market, stage).input)).size, 10);
   assert.deepEqual(labels(market, 'spread'), ['거래소 호가', '차익 분석']);
   assert.deepEqual(labels(market, 'surebet'), ['경기 배당', '확률 분석']);

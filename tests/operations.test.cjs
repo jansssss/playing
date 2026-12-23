@@ -10,26 +10,57 @@ const engines = [1, 2, 3].map(x => ({waitUntil: x * HOUR}));
 test('세 모델 한도에만 API 요금 발생, 재조회와 새로고침 중복 방지, 첫 복귀 시 중단', () => {
   const account = {};
   assert.equal(op.meter(account, day, 0, engines.slice(1)).enabled, false);
-  assert.equal(op.meter(account, day, 1000, engines, 20).charge, 1);
-  assert.equal(op.meter(account, day, 15999, engines, 20).charge, 0);
+  const first = op.meter(account, day, 1000, engines).charge;
+  assert.ok(first >= 7 && first <= 17, String(first));
+  assert.equal(op.meter(account, day, 15999, engines).charge, 0);
   const restored = JSON.parse(JSON.stringify(account));
-  assert.equal(op.meter(restored, day, 16000, engines, 20).charge, 1);
-  assert.equal(restored.cents, 2);
-  assert.deepEqual(op.meter(restored, day, HOUR, engines, 20), {enabled:false,charge:0});
-  assert.equal(restored.cents, 2);
+  const second = op.meter(restored, day, 16000, engines).charge;
+  assert.ok(second >= 7 && second <= 17, String(second));
+  assert.equal(restored.cents, first + second);
+  assert.equal(restored.used, restored.cents);
+  assert.deepEqual(op.meter(restored, day, HOUR, engines), {enabled: false, charge: 0, usage: null});
+  assert.equal(restored.cents, first + second);
 });
 
-test('오늘의 수익에 따라 비용이 달라지며 닫은 시간은 청구하지 않고 자정에는 일별 비용을 초기화', () => {
+test('Fable 5.2 정가로 토큰 비용을 계산하고 시간당 약 30달러, 자정에 초기화', () => {
+  assert.deepEqual(op.FABLE, {input: 8, output: 40, cacheRead: 0.2});
+  assert.equal(op.usageCost({cacheRead: 1e6, input: 0, output: 0}), 0.2);
+  assert.equal(op.usageCost({cacheRead: 0, input: 1e6, output: 0}), 8);
+  assert.equal(op.usageCost({cacheRead: 0, input: 0, output: 1e6}), 40);
+  assert.deepEqual(op.usage(4242), op.usage(4242));
   const account = {};
-  const first = op.meter(account, day, 0, engines, 30).charge;
-  const next = op.meter(account, day, 1800000, engines, 130).charge;
-  assert.ok(next > first);
-  assert.equal(account.cents, first + next);
-  assert.equal(op.meter({}, day, 0, engines, 199).charge, 4);
-  const midnight = op.meter(account, '2026-12-19', 1801000, engines, 0);
+  let cost = 0;
+  for (let t = 0; t < HOUR; t += 15000) {
+    const {usage} = op.meter(account, day, t, engines);
+    cost += op.usageCost(usage);
+  }
+  assert.ok(account.cents >= 2500 && account.cents <= 3200, String(account.cents));
+  // Sub-cent usage carries over, so whole-cent charges match the token cost.
+  assert.equal(account.cents, Math.floor(cost * 100 + 1e-9));
+  assert.ok(account.tokens.cacheRead > account.tokens.input && account.tokens.input > account.tokens.output);
+  const later = engines.map(st => ({waitUntil: st.waitUntil + 5 * HOUR}));
+  const midnight = op.meter(account, '2026-12-19', HOUR + 1000, later);
   assert.equal(account.cents, midnight.charge);
-  assert.equal(midnight.charge, 0);
-  assert.equal(op.meter(account, '2026-12-19', 1801100, engines, 11).charge, 1);
+  assert.equal(account.used, midnight.charge);
+});
+
+test('API 사용료는 하루 최소 10달러 보정 없이 오늘 수익을 마이너스까지 낮춘다', () => {
+  const rate = 600;
+  const rev = {today: 12 * rate, total: 500 * rate, hist: [0], day};
+  const account = {};
+  let spent = 0;
+  for (let t = 0; t < HOUR; t += 15000) {
+    const {charge} = op.meter(account, day, t, engines);
+    spent += charge;
+    assert.equal(op.post(rev, account, -charge / 100 * rate, rate), 0);
+  }
+  assert.ok(rev.today < 0);
+  assert.ok(Math.abs(rev.today - (12 * rate - spent / 100 * rate)) < 1e-6);
+  assert.ok(Math.abs(rev.total - (500 * rate - spent / 100 * rate)) < 1e-6);
+  // Other losses still stop at $10 before API usage is taken off.
+  const before = rev.today;
+  assert.ok(Math.abs(op.post(rev, account, -5 * rate, rate) - 3 * rate) < 1e-6);
+  assert.ok(Math.abs(rev.today - (before - 2 * rate)) < 1e-6);
 });
 
 test('실현 금액과 종료 대기 중인 스포츠 수익을 함께 고려해 추가 진입 제한', () => {
@@ -51,7 +82,7 @@ test('오프라인 수익도 일별 속도를 따르고 날짜 전환 시 전날
   assert.equal(longGap.total, longGap.today + op.target('2026-12-16') + op.target('2026-12-17'));
 });
 
-test('한 달간 거래, 지연 정산, 고객 의뢰, API 비용과 홀짝 손익을 합산한 일별 분포', t => {
+test('한 달간 거래, 지연 정산, 고객 의뢰와 Fable 5.2 API 비용을 합산한 일별 분포', t => {
   let seed = 20261218;
   function random() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
@@ -60,14 +91,16 @@ test('한 달간 거래, 지연 정산, 고객 의뢰, API 비용과 홀짝 손�
   const days = [];
   let tickets = [];
   for (let d = 1; d <= 31; d++) {
-    let net = 10, lastPick = -300;
+    let net = 10;
     const date = '2026-12-' + String(d).padStart(2, '0');
     const goal = op.target(date), account = {};
     const rev = { today: net, total: net, hist: [0], day: date };
     const add = amount => {
       op.post(rev, account, amount, 1);
       net = rev.today;
-      assert.ok(net >= 10 && net <= 200);
+      // The floor holds before metered API usage, the cap after it.
+      const base = net + (account.used || 0) / 100;
+      assert.ok(base >= 10 - 1e-9 && net <= 200 + 1e-9);
     };
     const client = random() < .6 ? 240 + Math.floor(random()*540) : -1;
     for (let m = 0; m < 1440; m++) {
@@ -77,11 +110,7 @@ test('한 달간 거래, 지연 정산, 고객 의뢰, API 비용과 홀짝 손�
         for (const r of tickets) if (r.end <= time) add(r.amount);
         tickets = tickets.filter(r => r.end > time);
       }
-      if (m % 16 === 9 && net >= 10 && net < goal && m - lastPick >= 240) {
-        add(random() < .5 ? 8 : -10);
-        lastPick = m;
-      }
-      if (m % 16 < 12 && m % 16 !== 9 && m !== client) {
+      if (m % 16 < 12 && m !== client) {
         const sports = m % 16 < 4, amount = sports ? 5 + 5 * random() : 1 + random() * 24;
         const reserved = tickets.reduce((s,ticket) => s + ticket.amount, 0);
         if (op.canEnter(now, net, reserved, amount, goal)) {
@@ -89,9 +118,10 @@ test('한 달간 거래, 지연 정산, 고객 의뢰, API 비용과 홀짝 손�
           else add(amount);
         }
       }
-      if (m % 300 < 35) {
+      // All three models wait about 31% of the day.
+      if (m % 300 < 93) {
         const capped = engines.map(st => ({waitUntil: now + st.waitUntil}));
-        for (let s = 0; s < 60; s += 15) add(-op.meter(account,date,now+s*1000,capped,net).charge / 100);
+        for (let s = 0; s < 60; s += 15) add(-op.meter(account,date,now+s*1000,capped).charge / 100);
       }
     }
     days.push(net);

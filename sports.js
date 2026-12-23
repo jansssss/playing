@@ -13,6 +13,50 @@ const Sports = (() => {
     크리켓: [215, 121, 190, 30], e스포츠: [115, 0, 1],
   };
 
+  // Months and days in local time: season start through playoffs, then the
+  // main mid-season break. Ranges may cross the new year. Exact dates move
+  // slightly each year, so these are typical calendars, not fixture lists.
+  const seasons = {
+    '프리미어리그': { on: ['08-15', '05-25'] },
+    '라리가': { on: ['08-15', '05-31'], off: ['12-23', '01-02'] },
+    '분데스리가': { on: ['08-22', '05-23'], off: ['12-22', '01-09'] },
+    '세리에 A': { on: ['08-22', '05-31'], off: ['12-24', '12-26'] },
+    '리그 1': { on: ['08-15', '05-23'], off: ['12-22', '01-02'] },
+    '에레디비시': { on: ['08-08', '05-17'], off: ['12-22', '01-09'] },
+    '포르투갈 1부': { on: ['08-08', '05-17'], off: ['12-24', '12-26'] },
+    'K리그1': { on: ['02-21', '12-07'] },
+    // From 2026-27 the J1 League runs August to May with a long winter break.
+    'J1리그': { on: ['08-07', '05-30'], off: ['12-14', '02-19'] },
+    '브라질 세리 A': { on: ['01-28', '12-06'] },
+    'MLS': { on: ['02-21', '12-06'] },
+    'NBA': { on: ['10-21', '06-20'] },
+    'WNBA': { on: ['05-15', '10-20'] },
+    'KBL': { on: ['10-03', '05-10'] },
+    'WKBL': { on: ['11-15', '04-05'] },
+    '유로리그': { on: ['10-01', '05-25'], off: ['12-24', '12-25'] },
+    'KBO': { on: ['03-21', '10-31'] },
+    'NPB': { on: ['03-27', '11-03'] },
+    'MLB': { on: ['03-26', '11-05'] },
+    'NHL': { on: ['10-07', '06-20'], off: ['12-24', '12-26'] },
+    'NFL': { on: ['09-05', '02-12'] },
+    'V리그 남자부': { on: ['10-18', '04-10'] },
+    'V리그 여자부': { on: ['10-18', '04-10'] },
+    '독일 HBL': { on: ['08-27', '06-15'], off: ['12-29', '02-05'] },
+    'URC': { on: ['09-26', '06-14'] },
+    'IPL': { on: ['03-20', '05-31'] },
+    'BBL': { on: ['12-14', '01-25'] },
+    'LCK': { on: ['01-14', '09-28'] },
+    'LPL': { on: ['01-12', '09-15'] },
+  };
+  // `day` is a local YYYY-MM-DD key. Unknown leagues are always open.
+  function inSeason(league, day) {
+    const season = seasons[league];
+    if (!season) return true;
+    const date = day.slice(5);
+    const within = ([from, to]) => from <= to ? date >= from && date <= to : date >= from || date <= to;
+    return within(season.on) && !(season.off && within(season.off));
+  }
+
   // Names are display labels only. Each row covers the same fixture and market.
   const sites = ['Pinnacle', 'bet365', 'Unibet', 'Betfair', 'William Hill', 'bwin', 'Betway', '888sport', 'Ladbrokes', 'Marathonbet'];
   const implied = odds => odds.reduce((s, o) => s + 1 / o, 0);
@@ -105,6 +149,6 @@ const Sports = (() => {
     return settled;
   }
 
-  return { market, compare, implied, price, upgradePending, book, settleNext };
+  return { market, compare, implied, price, upgradePending, book, settleNext, inSeason, seasons };
 })();
 if (typeof module !== 'undefined') module.exports = Sports;

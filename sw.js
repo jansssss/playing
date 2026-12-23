@@ -1,5 +1,5 @@
 /* offline-capable service worker: app shell precache, network-first for the app, cached fonts */
-const VERSION = 'awm-v18';
+const VERSION = 'awm-v19';
 const SHELL = [
   './',
   './index.html',
@@ -7,7 +7,6 @@ const SHELL = [
   './app.js',
   './operations.js',
   './sports.js',
-  './powerball.js',
   './network.js',
   './manifest.webmanifest',
   './icons/favicon.svg',

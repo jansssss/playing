@@ -46,7 +46,6 @@
         <div class="brand-text">
           <div class="brand-title"><span>Autonomous Workload</span>
             <button class="live" id="sportsOpen" aria-haspopup="dialog" title="스포츠 체결 및 정산 (S)">스포츠 <b id="sportsCount">0</b></button>
-            <button class="live" id="pbOpen" aria-haspopup="dialog" title="파워볼 추첨 결과 대조 (P)"><i></i>파워볼</button>
           </div>
           <div class="brand-sub">node-01 · 자율 에이전트 24/7</div>
         </div>
@@ -225,28 +224,8 @@
     </div>
     <div id="sportsList"></div>
   </dialog>
-  <dialog id="pbDialog" aria-labelledby="pbTitle">
-    <div class="pb-head"><h2 id="pbTitle">네임드 N파워볼 · 5분</h2><button type="button" id="pbClose" aria-label="닫기">×</button></div>
-    <div class="pb-links"><a href="https://named.net/#/minigame/nball/powerball5" target="_blank" rel="noopener noreferrer">네임드 중계 ↗</a><button id="pbRefresh" type="button">지금 조회</button></div>
-    <section class="pb-draw">
-      <div id="pbRecent"></div>
-      <div class="pb-balls"><div id="pbNumbers"></div><strong id="pbParity"></strong></div>
-    </section>
-    <p id="pbInfo"></p>
-    <div id="pbNext"></div>
-    <button type="button" id="pbPredict">다음 회차 예측 저장</button>
-    <p id="pbStatus" role="status"></p>
-    <div id="pbHistory"></div>
-    <details id="pbBulk"><summary>연결 지연 시 네임드 원본 대조</summary>
-      <p><a href="https://named.net/data/minigame/nball/powerball5/recent.json" target="_blank" rel="noopener noreferrer">최근 288회 결과 ↗</a>에서 JSON 전체를 복사해 붙여넣으세요.</p>
-      <textarea id="pbInput" rows="3" aria-label="네임드 회차별 결과 JSON" placeholder="네임드 N파워볼 5분 결과"></textarea>
-      <button type="button" id="pbApply">결과 대조</button>
-    </details>
-    <p class="pb-foot">한국 시각 기준 · 매일 288회 · Jina Reader를 통한 자동 조회<br>마지막 공이 0이면 짝입니다. 1회 $10 · 적중 +$8 · 미적중 −$10<br>오늘 수익이 $10 이상일 때만 베팅합니다.<br>손익은 이 브라우저에만 기록됩니다.</p>
-  </dialog>
   <script src="operations.js" defer></script>
   <script src="sports.js" defer></script>
-  <script src="powerball.js" defer></script>
   <script src="network.js" defer></script>
   <script src="app.js" defer></script>
 </body>

@@ -149,3 +149,30 @@ test('종목별 점수와 당첨 선택지 일치, 체결 당시 배분액 × �
   assert.equal(s.history.length, 60);
   assert.equal(s.pending.length, 0);
 });
+
+test('리그는 시즌 기간에만 열리고 연말 휴식기와 비시즌에는 닫힌다', () => {
+  const open = (league, day) => sports.inSeason(league, day);
+  // KBO는 겨울에 열리지 않고 3월 말 개막한다.
+  assert.equal(open('KBO', '2026-12-23'), false);
+  assert.equal(open('KBO', '2027-02-28'), false);
+  assert.equal(open('KBO', '2027-04-15'), true);
+  // 해를 넘기는 시즌과 겨울 휴식기
+  assert.equal(open('프리미어리그', '2026-12-26'), true);
+  assert.equal(open('NBA', '2027-01-03'), true);
+  assert.equal(open('분데스리가', '2026-12-30'), false);
+  assert.equal(open('분데스리가', '2027-01-20'), true);
+  assert.equal(open('BBL', '2026-12-23'), true);
+  assert.equal(open('BBL', '2027-03-01'), false);
+  assert.equal(open('LCK', '2026-12-23'), false);
+  assert.equal(open('K리그1', '2026-12-23'), false);
+  // 이름이 없는 리그는 막지 않는다.
+  assert.equal(open('없는 리그', '2026-12-23'), true);
+});
+
+test('어느 날짜에도 시즌 중인 리그가 남아 있다', () => {
+  const names = Object.keys(sports.seasons);
+  for (let t = Date.UTC(2027, 0, 1); t < Date.UTC(2028, 0, 1); t += 86400000) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    assert.ok(names.filter(name => sports.inSeason(name, day)).length >= 5, day);
+  }
+});

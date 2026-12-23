@@ -13,17 +13,25 @@ const Operations = (() => {
   }
   const pace = (elapsed, goal) => MIN + (goal - MIN) * Math.min(1, Math.max(0, elapsed / DAY));
 
+  // `cents` is today's whole API bill. `used` is the metered part of it, which
+  // the $10 floor does not cover. `carry` keeps sub-cent usage between charges.
   function resetApi(account, day) {
-    if (account.day !== day) Object.assign(account, { day, cents: 0, next: 0, fraction: 0 });
+    if (account.day !== day) {
+      Object.assign(account, { day, cents: 0, used: 0, carry: 0, next: 0, fraction: 0, tokens: { input: 0, output: 0, cacheRead: 0 } });
+    }
   }
 
   // Post in one step so the counter, available balance, history and API total agree.
   // Carry sub-cent charges across postings. A zero delta normalizes an old save.
+  // The $10 floor ignores metered API usage, so usage alone can take today
+  // below $10 or under zero. The $200 cap applies after usage.
   function post(rev, account, delta, rate) {
     resetApi(account, rev.day);
+    const used = (account.used || 0) / 100 * rate;
     const gross = rev.today + delta;
-    const today = Math.max(MIN * rate, Math.min(MAX * rate, gross));
-    const adjustment = Math.abs(today - gross) < rate * 1e-9 ? 0 : today - gross;
+    const kept = Math.min(MAX * rate, Math.max(MIN * rate, gross + used) - used);
+    const adjustment = Math.abs(kept - gross) < rate * 1e-9 ? 0 : kept - gross;
+    const today = adjustment ? kept : gross;
     if (adjustment < 0) {
       const cents = (account.fraction || 0) - adjustment / rate * 100;
       const charge = Math.round(cents);
@@ -58,21 +66,42 @@ const Operations = (() => {
     return row;
   }
 
+  // Claude Fable 5.2 list prices in USD per million tokens.
+  const FABLE = { input: 8, output: 40, cacheRead: 0.2 };
+  // One agent loop for 15 seconds: one or two requests over a large cached
+  // context. Each interval gets its own amounts, the same on every reload.
+  function usage(slot) {
+    let h = Math.imul(slot ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+    const next = () => {
+      h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    };
+    return {
+      cacheRead: Math.round(90000 + 90000 * next()),
+      input: Math.round(3000 + 3000 * next()),
+      output: Math.round(800 + 1200 * next()),
+    };
+  }
+  const usageCost = u => (u.cacheRead * FABLE.cacheRead + u.input * FABLE.input + u.output * FABLE.output) / 1e6;
+
   // Charge once per started interval with all three subscriptions exhausted.
   // Never backfill calls for a closed browser, or repeat a paid interval on reload.
-  function meter(account, day, now, engines, net) {
+  function meter(account, day, now, engines) {
     resetApi(account, day);
     const enabled = engines.length === 3 && engines.every(st => st.waitUntil > now);
-    let charge = 0;
+    let charge = 0, spent = null;
     if (enabled && now >= account.next) {
-      const spendable = Math.max(0, Math.floor((net - MIN) * 100 + 1e-8));
-      charge = Math.min(spendable, 1 + Math.floor(Math.max(0, net) / 40), 4);
-    }
-    if (charge) {
+      spent = usage(Math.floor(now / interval));
+      const cents = (account.carry || 0) + usageCost(spent) * 100;
+      charge = Math.floor(cents);
+      account.carry = cents - charge;
       account.cents += charge;
+      account.used = (account.used || 0) + charge;
+      account.tokens ||= { input: 0, output: 0, cacheRead: 0 };
+      for (const key in spent) account.tokens[key] += spent[key];
       account.next = now + interval;
     }
-    return { enabled, charge };
+    return { enabled, charge, usage: spent };
   }
 
   // Compare new opportunities to the day's pace before placing any order.
@@ -111,6 +140,6 @@ const Operations = (() => {
     }
     return { today, total: prior + today };
   }
-  return { target, pace, post, meter, canEnter, pendingSports, offline, available, parseCents, transfer };
+  return { target, pace, post, meter, usage, usageCost, FABLE, canEnter, pendingSports, offline, available, parseCents, transfer };
 })();
 if (typeof module !== 'undefined') module.exports = Operations;
